@@ -361,7 +361,7 @@
             <tr>
                 <td><strong>3. Beban Kerja (AK) (20%)</strong></td>
                 <td>:</td>
-                <td>AK Riil: {{ number_format($totalAkRealisasi, 4) }} = <strong>{{ number_format($skorBebanKerja, 2) }}</strong> <span style="font-size: 10px; color: #555;">(Skala maks: 20)</span></td>
+                <td>AK: {{ number_format($totalAkRealisasi, 4) }} / {{ number_format($totalAkTarget ?? 0, 4) }} = <strong>{{ number_format($skorBebanKerja, 2) }}</strong> <span style="font-size: 10px; color: #555;">(Skala maks: 20)</span></td>
             </tr>
             <tr>
                 <td><strong>4. Kepatuhan Pegawai (10%)</strong></td>

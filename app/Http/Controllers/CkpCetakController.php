@@ -90,7 +90,8 @@ class CkpCetakController extends Controller
                     ],
                     [
                         'target' => 20,
-                        'realisasi' => 20
+                        'realisasi' => 0,
+                        'status' => '0'
                     ]
                 );
             }
@@ -111,6 +112,7 @@ class CkpCetakController extends Controller
         // Hitung Komponen Skor BPS
         $persenKuantitasList = [];
         $kualitasList = [];
+        $totalAkTarget = 0.0;
         $totalAkRealisasi = 0.0;
 
         foreach ($targets as $t) {
@@ -125,20 +127,27 @@ class CkpCetakController extends Controller
                 $kualitasList[] = $kual;
             }
 
-            $akSatuan = (float) $t->angka_kredit;
-            $totalAkRealisasi += ($t->realisasi ? (float) $t->realisasi->angka_kredit_riil : ($akSatuan * $rQty));
+            $akTarget = (float) $t->angka_kredit;
+            if ($akTarget <= 0 && $t->masterKegiatan) {
+                $akTarget = $t->masterKegiatan->getAngkaKreditForJenjang($user->jabatanFungsional?->kode);
+            }
+            $totalAkTarget += $akTarget;
+
+            if ($t->realisasi) {
+                $akRiil = $t->realisasi->angka_kredit_riil !== null
+                    ? (float) $t->realisasi->angka_kredit_riil
+                    : ($tQty > 0 ? round(($rQty / $tQty) * $akTarget, 4) : 0.0);
+                $totalAkRealisasi += $akRiil;
+            }
         }
 
         $avgKuantitas = count($persenKuantitasList) > 0 ? (array_sum($persenKuantitasList) / count($persenKuantitasList)) : 0.0;
         $avgKualitas = $penilaian ? (float)$penilaian->rata_kualitas : (count($kualitasList) > 0 ? (array_sum($kualitasList) / count($kualitasList)) : 100.0);
 
-        // Beban Kerja (poin 10 - 20 berdasarkan akumulasi AK riil)
-        $bebanKerjaPoin = 10;
-        if ($totalAkRealisasi >= 1.0) $bebanKerjaPoin = 20;
-        elseif ($totalAkRealisasi >= 0.8) $bebanKerjaPoin = 18;
-        elseif ($totalAkRealisasi >= 0.4) $bebanKerjaPoin = 16;
-        elseif ($totalAkRealisasi >= 0.3) $bebanKerjaPoin = 14;
-        elseif ($totalAkRealisasi >= 0.2) $bebanKerjaPoin = 12;
+        // Beban Kerja Proporsional (Maksimal 20 Poin): (Total AK Realisasi / Total AK Target) * 20
+        $bebanKerjaPoin = $totalAkTarget > 0 
+            ? round(min(20.0, max(0.0, ($totalAkRealisasi / $totalAkTarget) * 20.0)), 2) 
+            : 0.0;
 
         // Kepatuhan (poin 0 - 100)
         $kepatuhanScore = 100.0;
@@ -162,18 +171,17 @@ class CkpCetakController extends Controller
 
         // Sinkronisasi otomatis ke model penilaian jika telah disetujui atasan
         if ($isRealisasiDisetujui && $penilaian) {
-            if (abs((float)$penilaian->capaian_kinerja - $totalCkpScore) > 0.001 || (float)$penilaian->capaian_kepatuhan != round($kepatuhanScore, 2)) {
+            if (abs((float)$penilaian->capaian_kinerja - $totalCkpScore) > 0.001 || (float)$penilaian->capaian_kepatuhan != round($kepatuhanScore, 2) || (float)$penilaian->total_angka_kredit != round($totalAkRealisasi, 4)) {
                 $penilaian->update([
                     'capaian_kinerja' => $totalCkpScore,
                     'capaian_kepatuhan' => round($kepatuhanScore, 2),
+                    'total_angka_kredit' => $totalAkRealisasi,
                 ]);
             }
         }
 
         $penilai = $this->resolvePenilai($user, $penilaian);
         $bulanNames = $this->bulanNames;
-
-        $totalAkTarget = $targets->sum('angka_kredit');
 
         return view('ckp.cetak.realisasi', compact(
             'user',
@@ -236,7 +244,8 @@ class CkpCetakController extends Controller
                     ],
                     [
                         'target' => 20,
-                        'realisasi' => 20
+                        'realisasi' => 0,
+                        'status' => '0'
                     ]
                 );
             }
@@ -257,6 +266,7 @@ class CkpCetakController extends Controller
         // Hitung Komponen Skor BPS
         $persenKuantitasList = [];
         $kualitasList = [];
+        $totalAkTarget = 0.0;
         $totalAkRealisasi = 0.0;
 
         foreach ($targets as $t) {
@@ -271,20 +281,27 @@ class CkpCetakController extends Controller
                 $kualitasList[] = $kual;
             }
 
-            $akSatuan = (float) $t->angka_kredit;
-            $totalAkRealisasi += ($t->realisasi ? (float) $t->realisasi->angka_kredit_riil : ($akSatuan * $rQty));
+            $akTarget = (float) $t->angka_kredit;
+            if ($akTarget <= 0 && $t->masterKegiatan) {
+                $akTarget = $t->masterKegiatan->getAngkaKreditForJenjang($user->jabatanFungsional?->kode);
+            }
+            $totalAkTarget += $akTarget;
+
+            if ($t->realisasi) {
+                $akRiil = $t->realisasi->angka_kredit_riil !== null
+                    ? (float) $t->realisasi->angka_kredit_riil
+                    : ($tQty > 0 ? round(($rQty / $tQty) * $akTarget, 4) : 0.0);
+                $totalAkRealisasi += $akRiil;
+            }
         }
 
         $avgKuantitas = count($persenKuantitasList) > 0 ? (array_sum($persenKuantitasList) / count($persenKuantitasList)) : 0.0;
         $avgKualitas = $penilaian ? (float)$penilaian->rata_kualitas : (count($kualitasList) > 0 ? (array_sum($kualitasList) / count($kualitasList)) : 100.0);
 
-        // Beban Kerja (poin 10 - 20)
-        $bebanKerjaPoin = 10;
-        if ($totalAkRealisasi >= 1.0) $bebanKerjaPoin = 20;
-        elseif ($totalAkRealisasi >= 0.8) $bebanKerjaPoin = 18;
-        elseif ($totalAkRealisasi >= 0.4) $bebanKerjaPoin = 16;
-        elseif ($totalAkRealisasi >= 0.3) $bebanKerjaPoin = 14;
-        elseif ($totalAkRealisasi >= 0.2) $bebanKerjaPoin = 12;
+        // Beban Kerja Proporsional (Maksimal 20 Poin): (Total AK Realisasi / Total AK Target) * 20
+        $bebanKerjaPoin = $totalAkTarget > 0 
+            ? round(min(20.0, max(0.0, ($totalAkRealisasi / $totalAkTarget) * 20.0)), 2) 
+            : 0.0;
 
         // Kepatuhan (poin 0 - 100)
         $kepatuhanScore = 100.0;
@@ -308,10 +325,11 @@ class CkpCetakController extends Controller
 
         // Sinkronisasi otomatis ke model penilaian jika telah disetujui atasan
         if ($isRealisasiDisetujui && $penilaian) {
-            if (abs((float)$penilaian->capaian_kinerja - $totalCkpScore) > 0.001 || (float)$penilaian->capaian_kepatuhan != round($kepatuhanScore, 2)) {
+            if (abs((float)$penilaian->capaian_kinerja - $totalCkpScore) > 0.001 || (float)$penilaian->capaian_kepatuhan != round($kepatuhanScore, 2) || (float)$penilaian->total_angka_kredit != round($totalAkRealisasi, 4)) {
                 $penilaian->update([
                     'capaian_kinerja' => $totalCkpScore,
                     'capaian_kepatuhan' => round($kepatuhanScore, 2),
+                    'total_angka_kredit' => $totalAkRealisasi,
                 ]);
             }
         }
@@ -332,6 +350,7 @@ class CkpCetakController extends Controller
             'isRealisasiDisetujui',
             'avgKuantitas',
             'avgKualitas',
+            'totalAkTarget',
             'totalAkRealisasi',
             'bebanKerjaPoin',
             'skorBebanKerja',

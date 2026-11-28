@@ -128,7 +128,7 @@ class CkpApprovalController extends Controller
                     ],
                     [
                         'target' => 20,
-                        'realisasi' => 20,
+                        'realisasi' => 0,
                         'status' => '0',
                         'creator_id' => auth()->id()
                     ]
@@ -154,6 +154,9 @@ class CkpApprovalController extends Controller
 
         $totalAkTarget = $targets->sum('angka_kredit');
         $totalAkRealisasi = $targets->sum(fn($t) => $t->realisasi?->angka_kredit_riil ?? 0);
+        $bebanKerjaPoin = $totalAkTarget > 0 
+            ? round(min(20.0, max(0.0, ($totalAkRealisasi / $totalAkTarget) * 20.0)), 2) 
+            : 0.0;
 
         return view('ckp.approval.detail', compact(
             'user',
@@ -164,7 +167,8 @@ class CkpApprovalController extends Controller
             'tahun',
             'bulanNames',
             'totalAkTarget',
-            'totalAkRealisasi'
+            'totalAkRealisasi',
+            'bebanKerjaPoin'
         ));
     }
 
@@ -270,39 +274,45 @@ class CkpApprovalController extends Controller
 
         $rataKualitas = $count > 0 ? round($totalKualitas / $count, 2) : 100.00;
 
-        // Hitung rata-rata capaian kuantitas
-        $realisasis = CkpRealisasi::where('user_id', $user->id)
+        // Ambil seluruh target kegiatan pegawai untuk menghitung rata-rata kuantitas & AK
+        $targets = CkpTarget::where('user_id', $user->id)
             ->where('bulan', $bulan)
             ->where('tahun', $tahun)
-            ->with(['target.masterKegiatan'])
+            ->with(['masterKegiatan', 'realisasi'])
             ->get();
-        $rataKuantitas = $realisasis->avg('persen_kuantitas') ?? 100.00;
 
-        // Hitung Total Angka Kredit Riil untuk Beban Kerja
+        $persenKuantitasList = [];
+        $totalAkTarget = 0.0;
         $totalAkRiil = 0.0;
-        foreach ($realisasis as $r) {
-            $t = $r->target;
-            if ($t) {
-                $akSatuan = $t->masterKegiatan
-                    ? $t->masterKegiatan->getAngkaKreditForJenjang($user->jabatanFungsional?->kode)
-                    : (float) $t->angka_kredit;
-                $totalAkRiil += ($akSatuan * (float) $r->realisasi_kuantitas);
+
+        foreach ($targets as $t) {
+            $tQty = (float) $t->target_kuantitas;
+            $rQty = (float) ($t->realisasi?->realisasi_kuantitas ?? 0.0);
+
+            if ($tQty > 0) {
+                $persenKuantitasList[] = min(100.0, ($rQty / $tQty) * 100);
+            }
+
+            $akTarget = (float) $t->angka_kredit;
+            if ($akTarget <= 0 && $t->masterKegiatan) {
+                $akTarget = $t->masterKegiatan->getAngkaKreditForJenjang($user->jabatanFungsional?->kode);
+            }
+            $totalAkTarget += $akTarget;
+
+            if ($t->realisasi) {
+                $akRiil = $t->realisasi->angka_kredit_riil !== null
+                    ? (float) $t->realisasi->angka_kredit_riil
+                    : ($tQty > 0 ? round(($rQty / $tQty) * $akTarget, 4) : 0.0);
+                $totalAkRiil += $akRiil;
             }
         }
 
-        // Poin Beban Kerja Resmi BPS (Maksimal 20 Poin)
-        $bebanKerja = 10;
-        if ($totalAkRiil >= 1.0) {
-            $bebanKerja = 20;
-        } elseif ($totalAkRiil >= 0.8) {
-            $bebanKerja = 18;
-        } elseif ($totalAkRiil >= 0.4) {
-            $bebanKerja = 16;
-        } elseif ($totalAkRiil >= 0.3) {
-            $bebanKerja = 14;
-        } elseif ($totalAkRiil >= 0.2) {
-            $bebanKerja = 12;
-        }
+        $rataKuantitas = count($persenKuantitasList) > 0 ? (array_sum($persenKuantitasList) / count($persenKuantitasList)) : 100.00;
+
+        // Poin Beban Kerja Proporsional (Maksimal 20 Poin): (Total AK Realisasi / Total AK Target) * 20
+        $bebanKerja = $totalAkTarget > 0 
+            ? round(min(20.0, max(0.0, ($totalAkRiil / $totalAkTarget) * 20.0)), 2) 
+            : 0.0;
 
         // Poin Kepatuhan Resmi BPS (Maksimal 10 Poin)
         $kepatuhans = \App\Models\CkpKepatuhan::where('user_id', $user->id)
@@ -328,6 +338,7 @@ class CkpApprovalController extends Controller
                 'rata_kualitas' => $rataKualitas,
                 'capaian_kinerja' => $capaianKinerja,
                 'capaian_kepatuhan' => round($avgKepatuhanRasio * 100, 2),
+                'total_angka_kredit' => $totalAkRiil,
                 'status_realisasi' => 'disetujui',
                 'tgl_disetujui_realisasi' => now(),
                 'catatan_atasan' => $catatan,

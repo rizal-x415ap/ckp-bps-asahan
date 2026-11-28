@@ -118,7 +118,8 @@ class CkpController extends Controller
         // A. Kuantitas (avg % realisasi/target, bobot 35%)
         $persenKuantitasList = [];
         $kualitasList = [];
-        $totalAk = 0.0;
+        $totalAkTarget = 0.0;
+        $totalAkRealisasi = 0.0;
 
         foreach ($targets as $t) {
             $targetQty = (float) $t->target_kuantitas;
@@ -132,12 +133,20 @@ class CkpController extends Controller
                 $kualitasList[] = $kualitas;
             }
 
-            // Hitung AK berdasarkan jabatan fungsional pegawai
-            $akSatuan = $t->masterKegiatan
-                ? $t->masterKegiatan->getAngkaKreditForJenjang($user->jabatanFungsional?->kode)
-                : (float) $t->angka_kredit;
+            // Hitung AK Target
+            $akTarget = (float) $t->angka_kredit;
+            if ($akTarget <= 0 && $t->masterKegiatan) {
+                $akTarget = $t->masterKegiatan->getAngkaKreditForJenjang($user->jabatanFungsional?->kode);
+            }
+            $totalAkTarget += $akTarget;
 
-            $totalAk += ($akSatuan * $realisasiQty);
+            // Hitung AK Realisasi
+            if ($t->realisasi) {
+                $akRiil = $t->realisasi->angka_kredit_riil !== null
+                    ? (float) $t->realisasi->angka_kredit_riil
+                    : ($targetQty > 0 ? round(($realisasiQty / $targetQty) * $akTarget, 4) : 0.0);
+                $totalAkRealisasi += $akRiil;
+            }
         }
 
         $avgKuantitas = count($persenKuantitasList) > 0 ? round(array_sum($persenKuantitasList) / count($persenKuantitasList), 2) : 0.0;
@@ -158,33 +167,37 @@ class CkpController extends Controller
             $avgKualitas = null;
         }
 
-        // B. Beban Kerja Resmi BPS (Poin 10 - 20 berdasarkan akumulasi AK)
-        $bebanKerjaPoin = 10;
-        if ($totalAk >= 1.0) {
-            $bebanKerjaPoin = 20;
-        } elseif ($totalAk >= 0.8) {
-            $bebanKerjaPoin = 18;
-        } elseif ($totalAk >= 0.4) {
-            $bebanKerjaPoin = 16;
-        } elseif ($totalAk >= 0.3) {
-            $bebanKerjaPoin = 14;
-        } elseif ($totalAk >= 0.2) {
-            $bebanKerjaPoin = 12;
+        // B. Beban Kerja Proporsional (20% dari total penilaian CKP)
+        // Rumus: Poin AK = (Total AK Realisasi / Total AK Target) * 20, maks 20 poin
+        if ($totalAkTarget > 0) {
+            $bebanKerjaPoin = round(min(20.0, max(0.0, ($totalAkRealisasi / $totalAkTarget) * 20.0)), 2);
+        } else {
+            $bebanKerjaPoin = 0.0;
         }
 
         // C. Kepatuhan (rata-rata capaian kepatuhan * 10)
+        // Nilai kepatuhan hanya terbit jika sudah dinilai dan disetujui atasan
+        $isKepatuhanDisetujui = $kepatuhans->isNotEmpty() && $kepatuhans->every(fn($k) => $k->status == '1');
+        $hasKepatuhanRealisasi = $kepatuhans->isNotEmpty() && $kepatuhans->sum('realisasi') > 0;
+
         $kepatuhanPersenList = [];
         foreach ($kepatuhans as $k) {
             if ($k->target > 0) {
-                $kepatuhanPersenList[] = ($k->realisasi / $k->target);
+                $kepatuhanPersenList[] = min(1.0, (float)$k->realisasi / (float)$k->target);
             }
         }
-        $avgKepatuhanRasio = count($kepatuhanPersenList) > 0 ? (array_sum($kepatuhanPersenList) / count($kepatuhanPersenList)) : 1.0;
-        $kepatuhanPoin = round($avgKepatuhanRasio * 10, 2);
+
+        if ($isKepatuhanDisetujui && count($kepatuhanPersenList) > 0) {
+            $avgKepatuhanRasio = array_sum($kepatuhanPersenList) / count($kepatuhanPersenList);
+            $kepatuhanPoin = round($avgKepatuhanRasio * 10, 2);
+        } else {
+            $kepatuhanPoin = null;
+        }
 
         // Total CKP: Nilai hanya terbit jika sudah disetujui atasan
         if ($isRealisasiDisetujui && $avgKualitas !== null) {
-            $totalCkp = round((0.35 * $avgKuantitas) + (0.35 * $avgKualitas) + $bebanKerjaPoin + $kepatuhanPoin, 2);
+            $effectiveKepatuhan = $kepatuhanPoin ?? 0.0;
+            $totalCkp = round((0.35 * $avgKuantitas) + (0.35 * $avgKualitas) + $bebanKerjaPoin + $effectiveKepatuhan, 2);
         } else {
             $totalCkp = null;
         }
@@ -226,9 +239,12 @@ class CkpController extends Controller
             'kepatuhans' => $kepatuhans,
             'penilaian' => $penilaian,
             'isRealisasiDisetujui' => $isRealisasiDisetujui,
+            'isKepatuhanDisetujui' => $isKepatuhanDisetujui,
             'avgKuantitas' => $avgKuantitas,
             'avgKualitas' => $avgKualitas,
-            'totalAk' => $totalAk,
+            'totalAkTarget' => $totalAkTarget,
+            'totalAkRealisasi' => $totalAkRealisasi,
+            'totalAk' => $totalAkRealisasi,
             'bebanKerjaPoin' => $bebanKerjaPoin,
             'kepatuhanPoin' => $kepatuhanPoin,
             'totalCkp' => $totalCkp,
@@ -271,7 +287,8 @@ class CkpController extends Controller
 
         $persenKuantitasList = [];
         $kualitasList = [];
-        $totalAk = 0.0;
+        $totalAkTarget = 0.0;
+        $totalAkRealisasi = 0.0;
 
         foreach ($targets as $t) {
             $targetQty = (float) $t->target_kuantitas;
@@ -285,22 +302,30 @@ class CkpController extends Controller
                 $kualitasList[] = $kualitas;
             }
 
-            $akSatuan = $t->masterKegiatan
-                ? $t->masterKegiatan->getAngkaKreditForJenjang($user->jabatanFungsional?->kode)
-                : (float) $t->angka_kredit;
+            $akTarget = (float) $t->angka_kredit;
+            if ($akTarget <= 0 && $t->masterKegiatan) {
+                $akTarget = $t->masterKegiatan->getAngkaKreditForJenjang($user->jabatanFungsional?->kode);
+            }
+            $totalAkTarget += $akTarget;
 
-            $totalAk += ($akSatuan * $realisasiQty);
+            if ($t->realisasi) {
+                $akRiil = $t->realisasi->angka_kredit_riil !== null
+                    ? (float) $t->realisasi->angka_kredit_riil
+                    : ($targetQty > 0 ? round(($realisasiQty / $targetQty) * $akTarget, 4) : 0.0);
+                $totalAkRealisasi += $akRiil;
+            }
         }
 
         $avgKuantitas = count($persenKuantitasList) > 0 ? (array_sum($persenKuantitasList) / count($persenKuantitasList)) : 0.0;
         $avgKualitas = count($kualitasList) > 0 ? (array_sum($kualitasList) / count($kualitasList)) : 0.0;
 
-        $bebanKerjaPoin = 10;
-        if ($totalAk >= 1.0) $bebanKerjaPoin = 20;
-        elseif ($totalAk >= 0.8) $bebanKerjaPoin = 18;
-        elseif ($totalAk >= 0.6) $bebanKerjaPoin = 16;
-        elseif ($totalAk >= 0.4) $bebanKerjaPoin = 14;
-        elseif ($totalAk >= 0.2) $bebanKerjaPoin = 12;
+        // B. Beban Kerja Proporsional (20% dari total penilaian CKP)
+        // Rumus: Poin AK = (Total AK Realisasi / Total AK Target) * 20, maks 20 poin
+        if ($totalAkTarget > 0) {
+            $bebanKerjaPoin = round(min(20.0, max(0.0, ($totalAkRealisasi / $totalAkTarget) * 20.0)), 2);
+        } else {
+            $bebanKerjaPoin = 0.0;
+        }
 
         $kepatuhans = CkpKepatuhan::where('user_id', $user->id)
             ->where('bulan', $bulan)

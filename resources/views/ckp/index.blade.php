@@ -169,13 +169,26 @@
         </div>
         <div class="bg-white rounded-xl border border-slate-200/80 p-4 shadow-sm">
             <p class="text-[11px] font-semibold text-slate-500 uppercase">Beban Kerja (AK) (20%)</p>
-            <p class="text-xl font-extrabold text-emerald-600 mt-1">{{ $bebanKerjaPoin }} <span class="text-xs font-normal text-slate-500">(AK: {{ number_format($totalAk, 3) }})</span></p>
-            <p class="text-[10px] text-slate-400 mt-0.5">Skala maks: 20 poin</p>
+            @if(($totalAkTarget ?? 0) > 0 && ($totalAkRealisasi ?? 0) > 0)
+                <p class="text-xl font-extrabold text-emerald-600 mt-1">{{ number_format($bebanKerjaPoin, 2) }} <span class="text-xs font-normal text-slate-500">(AK: {{ number_format($totalAkRealisasi, 3) }}/{{ number_format($totalAkTarget, 3) }})</span></p>
+                <p class="text-[10px] text-slate-400 mt-0.5">Skala maks: 20 poin</p>
+            @elseif(($totalAkTarget ?? 0) > 0)
+                <p class="text-xl font-extrabold text-slate-400 mt-1">0.00 <span class="text-xs font-normal text-slate-400">(AK: 0.000/{{ number_format($totalAkTarget, 3) }})</span></p>
+                <p class="text-[10px] text-slate-400 mt-0.5">Belum ada realisasi AK</p>
+            @else
+                <p class="text-xl font-extrabold text-slate-400 mt-1">0.00 <span class="text-xs font-normal text-slate-400">(AK: 0.000)</span></p>
+                <p class="text-[10px] text-slate-400 mt-0.5">Target AK belum tersedia</p>
+            @endif
         </div>
         <div class="bg-white rounded-xl border border-slate-200/80 p-4 shadow-sm">
             <p class="text-[11px] font-semibold text-slate-500 uppercase">Kepatuhan (10%)</p>
-            <p class="text-xl font-extrabold text-amber-600 mt-1">{{ number_format($kepatuhanPoin, 2) }}</p>
-            <p class="text-[10px] text-slate-400 mt-0.5">Skala maks: 10 poin</p>
+            @if(!empty($isKepatuhanDisetujui) && $kepatuhanPoin !== null)
+                <p class="text-xl font-extrabold text-amber-600 mt-1">{{ number_format($kepatuhanPoin, 2) }}</p>
+                <p class="text-[10px] text-slate-400 mt-0.5">Skala maks: 10 poin</p>
+            @else
+                <p class="text-xl font-extrabold text-slate-400 mt-1">-</p>
+                <p class="text-[10px] text-amber-600 font-semibold mt-0.5">Belum Dinilai Atasan</p>
+            @endif
         </div>
         <div class="col-span-2 sm:col-span-1 {{ $isRealisasiDisetujui ? 'bg-gradient-to-br from-blue-600 to-indigo-700 text-white' : 'bg-slate-100 border border-slate-200 text-slate-700' }} rounded-xl p-4 shadow-md">
             <p class="text-[11px] font-bold {{ $isRealisasiDisetujui ? 'text-blue-100' : 'text-slate-500' }} uppercase">Nilai Total CKP</p>
@@ -221,8 +234,13 @@
                         $realQty = (float)($t->realisasi?->realisasi_kuantitas ?? 0.0);
                         $persen = $t->target_kuantitas > 0 ? min(100.0, ($realQty / $t->target_kuantitas) * 100) : 0.0;
                         $kualitas = (float)($t->realisasi?->kualitas ?? 0.0);
-                        $ak = $t->masterKegiatan ? $t->masterKegiatan->getAngkaKreditForJenjang($user->jabatanFungsional?->kode) : (float)$t->angka_kredit;
-                        $totalAkKeg = $ak * $realQty;
+                        $akTarget = (float)$t->angka_kredit;
+                        if ($akTarget <= 0 && $t->masterKegiatan) {
+                            $akTarget = $t->masterKegiatan->getAngkaKreditForJenjang($user->jabatanFungsional?->kode);
+                        }
+                        $akRiil = $t->realisasi?->angka_kredit_riil !== null 
+                            ? (float)$t->realisasi->angka_kredit_riil 
+                            : ($t->target_kuantitas > 0 ? round(($realQty / $t->target_kuantitas) * $akTarget, 4) : 0.0);
                     @endphp
                     <tr class="hover:bg-slate-50/80 transition-colors">
                         <td class="py-2.5 px-3 text-center text-slate-500">{{ $idx + 1 }}</td>
@@ -238,7 +256,7 @@
                                 <span class="text-slate-400 italic font-normal" title="Kualitas dinilai oleh atasan saat persetujuan">-</span>
                             @endif
                         </td>
-                        <td class="py-2.5 px-3 text-right font-semibold text-slate-800">{{ number_format($totalAkKeg, 3) }}</td>
+                        <td class="py-2.5 px-3 text-right font-semibold text-slate-800">{{ number_format($akRiil, 4) }}</td>
                     </tr>
                     @empty
                     <tr>
@@ -277,8 +295,13 @@
                         $realQty = (float)($t->realisasi?->realisasi_kuantitas ?? 0.0);
                         $persen = $t->target_kuantitas > 0 ? min(100.0, ($realQty / $t->target_kuantitas) * 100) : 0.0;
                         $kualitas = (float)($t->realisasi?->kualitas ?? 0.0);
-                        $ak = $t->masterKegiatan ? $t->masterKegiatan->getAngkaKreditForJenjang($user->jabatanFungsional?->kode) : (float)$t->angka_kredit;
-                        $totalAkKeg = $ak * $realQty;
+                        $akTarget = (float)$t->angka_kredit;
+                        if ($akTarget <= 0 && $t->masterKegiatan) {
+                            $akTarget = $t->masterKegiatan->getAngkaKreditForJenjang($user->jabatanFungsional?->kode);
+                        }
+                        $akRiil = $t->realisasi?->angka_kredit_riil !== null 
+                            ? (float)$t->realisasi->angka_kredit_riil 
+                            : ($t->target_kuantitas > 0 ? round(($realQty / $t->target_kuantitas) * $akTarget, 4) : 0.0);
                     @endphp
                     <tr class="hover:bg-slate-50/80 transition-colors">
                         <td class="py-2.5 px-3 text-center text-slate-500">{{ $idx + 1 }}</td>
@@ -294,7 +317,7 @@
                                 <span class="text-slate-400 italic font-normal" title="Kualitas dinilai oleh atasan saat persetujuan">-</span>
                             @endif
                         </td>
-                        <td class="py-2.5 px-3 text-right font-semibold text-slate-800">{{ number_format($totalAkKeg, 3) }}</td>
+                        <td class="py-2.5 px-3 text-right font-semibold text-slate-800">{{ number_format($akRiil, 4) }}</td>
                     </tr>
                     @endforeach
                 </tbody>

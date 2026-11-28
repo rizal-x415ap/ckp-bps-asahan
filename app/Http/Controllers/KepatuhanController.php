@@ -162,31 +162,45 @@ class KepatuhanController extends Controller
                 $targets = CkpTarget::where('user_id', $m['user_id'])
                     ->where('bulan', $m['bulan'])
                     ->where('tahun', $m['tahun'])
-                    ->with('realisasi')
+                    ->with(['realisasi', 'masterKegiatan'])
                     ->get();
 
                 $persenQty = [];
+                $totalAkTarget = 0.0;
+                $totalAkRiil = 0.0;
+
                 foreach ($targets as $t) {
                     $tq = (float) $t->target_kuantitas;
                     $rq = (float) ($t->realisasi?->realisasi_kuantitas ?? 0);
                     if ($tq > 0) {
                         $persenQty[] = min(100.0, ($rq / $tq) * 100);
                     }
+
+                    $akTarget = (float) $t->angka_kredit;
+                    if ($akTarget <= 0 && $t->masterKegiatan) {
+                        $akTarget = $t->masterKegiatan->getAngkaKreditForJenjang($penilaian->user?->jabatanFungsional?->kode);
+                    }
+                    $totalAkTarget += $akTarget;
+
+                    if ($t->realisasi) {
+                        $akRiil = $t->realisasi->angka_kredit_riil !== null
+                            ? (float) $t->realisasi->angka_kredit_riil
+                            : ($tq > 0 ? round(($rq / $tq) * $akTarget, 4) : 0.0);
+                        $totalAkRiil += $akRiil;
+                    }
                 }
 
                 $avgQty = count($persenQty) > 0 ? (array_sum($persenQty) / count($persenQty)) : 0.0;
                 $avgKual = (float) $penilaian->rata_kualitas;
-                $totalAkRiil = $targets->sum(fn($t) => (float) ($t->realisasi?->angka_kredit_riil ?? 0));
 
-                $bebanKerja = 10;
-                if ($totalAkRiil >= 1.0) $bebanKerja = 20;
-                elseif ($totalAkRiil >= 0.8) $bebanKerja = 18;
-                elseif ($totalAkRiil >= 0.4) $bebanKerja = 16;
-                elseif ($totalAkRiil >= 0.3) $bebanKerja = 14;
-                elseif ($totalAkRiil >= 0.2) $bebanKerja = 12;
+                // Beban Kerja Proporsional (Maksimal 20 Poin): (Total AK Realisasi / Total AK Target) * 20
+                $bebanKerja = $totalAkTarget > 0 
+                    ? round(min(20.0, max(0.0, ($totalAkRiil / $totalAkTarget) * 20.0)), 2) 
+                    : 0.0;
 
                 $kepatuhanPoin = 0.10 * $avgKepatuhan;
                 $penilaian->capaian_kinerja = round((0.35 * $avgQty) + (0.35 * $avgKual) + $bebanKerja + $kepatuhanPoin, 2);
+                $penilaian->total_angka_kredit = $totalAkRiil;
             }
 
             $penilaian->save();
