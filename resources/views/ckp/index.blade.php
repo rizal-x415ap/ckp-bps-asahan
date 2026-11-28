@@ -171,7 +171,7 @@
             <p class="text-[11px] font-semibold text-slate-500 uppercase">Beban Kerja (AK) (20%)</p>
             @if(($totalAkTarget ?? 0) > 0 && ($totalAkRealisasi ?? 0) > 0)
                 <p class="text-xl font-extrabold text-emerald-600 mt-1">{{ number_format($bebanKerjaPoin, 2) }} <span class="text-xs font-normal text-slate-500">(AK: {{ number_format($totalAkRealisasi, 3) }}/{{ number_format($totalAkTarget, 3) }})</span></p>
-                <p class="text-[10px] text-slate-400 mt-0.5">Skala maks: 20 poin</p>
+                <p class="text-[10px] text-slate-400 mt-0.5">Rumus: (AK Riil / Target) &times; 20% (maks: 20 poin)</p>
             @elseif(($totalAkTarget ?? 0) > 0)
                 <p class="text-xl font-extrabold text-slate-400 mt-1">0.00 <span class="text-xs font-normal text-slate-400">(AK: 0.000/{{ number_format($totalAkTarget, 3) }})</span></p>
                 <p class="text-[10px] text-slate-400 mt-0.5">Belum ada realisasi AK</p>

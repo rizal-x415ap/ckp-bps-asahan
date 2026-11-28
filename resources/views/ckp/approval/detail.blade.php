@@ -170,7 +170,7 @@
                             <td colspan="7" class="py-2.5 px-3 text-right uppercase text-[11px]">Total AK Realisasi / Target:</td>
                             <td class="py-2.5 px-3 text-center text-blue-700 font-extrabold">{{ number_format($totalAkRealisasi, 4) }} / {{ number_format($totalAkTarget, 4) }}</td>
                             <td class="py-2.5 px-3.5 text-xs text-slate-500 font-normal">
-                                Poin Beban Kerja: <strong class="text-emerald-700 font-bold">{{ number_format($bebanKerjaPoin, 2) }}</strong> / 20.00
+                                Poin Beban Kerja: ({{ number_format($totalAkRealisasi, 4) }} / {{ number_format($totalAkTarget, 4) }}) &times; 20% = <strong class="text-emerald-700 font-bold">{{ number_format($bebanKerjaPoin, 2) }}</strong> / 20.00
                             </td>
                         </tr>
                     </tfoot>
