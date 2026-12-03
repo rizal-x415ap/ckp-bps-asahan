@@ -24,7 +24,7 @@ class PegawaiController extends Controller
         $timKerjaFilter = $request->input('tim_kerja', '');
         $statusFilter = $request->input('status', '');
 
-        $query = Pegawai::with(['user', 'unitKerja', 'golongan', 'jabatanFungsional']);
+        $query = Pegawai::with(['user', 'unitKerja', 'golongan', 'jabatanFungsional', 'timKerjas']);
 
         if (!empty($search)) {
             $query->where(function ($q) use ($search) {
@@ -34,6 +34,10 @@ class PegawaiController extends Controller
                   ->orWhere('email', 'like', "%{$search}%")
                   ->orWhere('jabatan', 'like', "%{$search}%")
                   ->orWhere('tim_kerja', 'like', "%{$search}%")
+                  ->orWhereHas('timKerjas', function ($tq) use ($search) {
+                      $tq->where('nama_tim', 'like', "%{$search}%")
+                         ->orWhere('singkatan', 'like', "%{$search}%");
+                  })
                   ->orWhereHas('user', function ($uq) use ($search) {
                       $uq->where('username', 'like', "%{$search}%");
                   });
@@ -41,7 +45,10 @@ class PegawaiController extends Controller
         }
 
         if (!empty($timKerjaFilter)) {
-            $query->where('tim_kerja', $timKerjaFilter);
+            $query->where(function ($q) use ($timKerjaFilter) {
+                $q->where('tim_kerja', $timKerjaFilter)
+                  ->orWhereHas('timKerjas', fn($tq) => $tq->where('nama_tim', $timKerjaFilter));
+            });
         }
 
         if (!empty($statusFilter)) {
@@ -97,6 +104,8 @@ class PegawaiController extends Controller
             'password' => ['required', 'string', 'min:6'],
             'jabatan' => ['nullable', 'string', 'max:150'],
             'tim_kerja' => ['nullable', 'string', 'max:100'],
+            'tim_kerja_ids' => ['nullable', 'array'],
+            'tim_kerja_ids.*' => ['integer', 'exists:tim_kerjas,id'],
             'unit_kerja_id' => ['nullable', 'exists:unit_kerja,id'],
             'golongan_id' => ['nullable', 'exists:golongan,id'],
             'jabatan_fungsional_id' => ['nullable', 'exists:jabatan_fungsional,id'],
@@ -105,7 +114,13 @@ class PegawaiController extends Controller
         ]);
 
         $unitKerjaId = $validated['unit_kerja_id'] ?? null;
+        $timKerjaIds = $validated['tim_kerja_ids'] ?? null;
         $timKerja = $validated['tim_kerja'] ?? null;
+
+        if (is_array($timKerjaIds) && count($timKerjaIds) > 0 && (empty($timKerja) || $timKerja === '-')) {
+            $firstTim = TimKerja::whereIn('id', $timKerjaIds)->orderBy('urutan')->first();
+            $timKerja = $firstTim?->nama_tim ?? '-';
+        }
 
         $unitKerja = null;
         if (!empty($unitKerjaId)) {
@@ -119,7 +134,7 @@ class PegawaiController extends Controller
         $idUnitKerja = $unitKerja ? $unitKerja->kode : '1';
         $finalUnitKerjaId = $unitKerja ? $unitKerja->id : ($unitKerjaId ?: null);
 
-        DB::transaction(function () use ($validated, $timKerja, $idUnitKerja, $finalUnitKerjaId) {
+        DB::transaction(function () use ($validated, $timKerja, $timKerjaIds, $idUnitKerja, $finalUnitKerjaId) {
             $user = User::create([
                 'name' => $validated['name'],
                 'username' => $validated['username'],
@@ -128,7 +143,7 @@ class PegawaiController extends Controller
                 'role' => $validated['role'],
             ]);
 
-            Pegawai::create([
+            $pegawai = Pegawai::create([
                 'user_id' => $user->id,
                 'niplama' => $validated['niplama'],
                 'nipbaru' => $validated['nipbaru'],
@@ -137,7 +152,7 @@ class PegawaiController extends Controller
                 'gelar_belakang' => $validated['gelar_belakang'] ?? null,
                 'email' => $validated['email'],
                 'jabatan' => $validated['jabatan'] ?? null,
-                'tim_kerja' => $timKerja,
+                'tim_kerja' => $timKerja ?: '-',
                 'id_unitkerja' => $idUnitKerja,
                 'unit_kerja_id' => $finalUnitKerjaId,
                 'golongan_id' => $validated['golongan_id'] ?? null,
@@ -145,6 +160,17 @@ class PegawaiController extends Controller
                 'status_pegawai' => $validated['status_pegawai'],
                 'status_fungsional' => true,
             ]);
+
+            if (is_array($timKerjaIds)) {
+                $pegawai->timKerjas()->sync($timKerjaIds);
+                $pegawai->syncPrimaryTimKerja();
+            } elseif (!empty($timKerja) && $timKerja !== '-') {
+                $matchedTim = TimKerja::where('nama_tim', $timKerja)->first();
+                if ($matchedTim) {
+                    $pegawai->timKerjas()->syncWithoutDetaching([$matchedTim->id]);
+                    $pegawai->syncPrimaryTimKerja();
+                }
+            }
         });
 
         return redirect()->route('pegawai.index')->with('success', 'Pegawai baru berhasil ditambahkan.');
@@ -178,6 +204,8 @@ class PegawaiController extends Controller
             'email' => ['required', 'email', 'max:100', Rule::unique('pegawais')->ignore($pegawai->id), Rule::unique('users')->ignore($pegawai->user_id)],
             'jabatan' => ['nullable', 'string', 'max:150'],
             'tim_kerja' => ['nullable', 'string', 'max:100'],
+            'tim_kerja_ids' => ['nullable', 'array'],
+            'tim_kerja_ids.*' => ['integer', 'exists:tim_kerjas,id'],
             'unit_kerja_id' => ['nullable', 'exists:unit_kerja,id'],
             'golongan_id' => ['nullable', 'exists:golongan,id'],
             'jabatan_fungsional_id' => ['nullable', 'exists:jabatan_fungsional,id'],
@@ -185,7 +213,14 @@ class PegawaiController extends Controller
         ]);
 
         $unitKerjaId = $validated['unit_kerja_id'] ?? null;
+        $hasTimKerjaIds = $request->has('tim_kerja_ids') || $request->has('tim_kerja_ids_submitted');
+        $timKerjaIds = $validated['tim_kerja_ids'] ?? [];
         $timKerja = $validated['tim_kerja'] ?? null;
+
+        if ($hasTimKerjaIds && count($timKerjaIds) > 0 && (empty($timKerja) || $timKerja === '-')) {
+            $firstTim = TimKerja::whereIn('id', $timKerjaIds)->orderBy('urutan')->first();
+            $timKerja = $firstTim?->nama_tim ?? '-';
+        }
 
         $unitKerja = null;
         if (!empty($unitKerjaId)) {
@@ -199,7 +234,7 @@ class PegawaiController extends Controller
         $idUnitKerja = $unitKerja ? $unitKerja->kode : ($pegawai->id_unitkerja ?: '1');
         $finalUnitKerjaId = $unitKerja ? $unitKerja->id : ($unitKerjaId ?: $pegawai->unit_kerja_id);
 
-        DB::transaction(function () use ($pegawai, $validated, $timKerja, $idUnitKerja, $finalUnitKerjaId) {
+        DB::transaction(function () use ($pegawai, $validated, $timKerja, $hasTimKerjaIds, $timKerjaIds, $idUnitKerja, $finalUnitKerjaId) {
             $pegawai->update([
                 'niplama' => $validated['niplama'],
                 'nipbaru' => $validated['nipbaru'],
@@ -208,13 +243,24 @@ class PegawaiController extends Controller
                 'gelar_belakang' => $validated['gelar_belakang'] ?? null,
                 'email' => $validated['email'],
                 'jabatan' => $validated['jabatan'] ?? null,
-                'tim_kerja' => $timKerja,
+                'tim_kerja' => $timKerja ?: $pegawai->tim_kerja,
                 'id_unitkerja' => $idUnitKerja,
                 'unit_kerja_id' => $finalUnitKerjaId,
                 'golongan_id' => $validated['golongan_id'] ?? null,
                 'jabatan_fungsional_id' => $validated['jabatan_fungsional_id'] ?? null,
                 'status_pegawai' => $validated['status_pegawai'],
             ]);
+
+            if ($hasTimKerjaIds) {
+                $pegawai->timKerjas()->sync($timKerjaIds);
+                $pegawai->syncPrimaryTimKerja();
+            } elseif (!empty($timKerja) && $timKerja !== '-') {
+                $matchedTim = TimKerja::where('nama_tim', $timKerja)->first();
+                if ($matchedTim) {
+                    $pegawai->timKerjas()->syncWithoutDetaching([$matchedTim->id]);
+                    $pegawai->syncPrimaryTimKerja();
+                }
+            }
 
             if ($pegawai->user) {
                 $pegawai->user->update([

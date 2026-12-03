@@ -131,7 +131,10 @@ class CkpRealisasiController extends Controller
 
         CkpPenilaian::updateOrCreate(
             ['user_id' => $userId, 'bulan' => $bulan, 'tahun' => $tahun],
-            ['status_realisasi' => 'diajukan']
+            [
+                'status_realisasi' => 'diajukan',
+                'catatan_atasan' => null,
+            ]
         );
 
         return redirect()->route('ckp.realisasi.index', compact('bulan', 'tahun'))

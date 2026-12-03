@@ -41,7 +41,9 @@
     </div>
 
     @php
-        $timKerjaList = $users->pluck('tim_kerja')->filter()->unique()->values();
+        $timKerjaList = isset($timKerjaList) && $timKerjaList->isNotEmpty()
+            ? $timKerjaList
+            : $users->flatMap(fn($u) => $u->tim_kerja_list)->filter()->unique()->values();
     @endphp
 
     <!-- Matrix Table -->
@@ -52,7 +54,7 @@
              matchesRekap(nama, nip, tim) {
                  const q = this.searchQuery.toLowerCase().trim();
                  const matchText = !q || (nama && nama.toLowerCase().includes(q)) || (nip && nip.toLowerCase().includes(q));
-                 const matchTim = !this.timKerjaFilter || (tim && tim.toLowerCase() === this.timKerjaFilter.toLowerCase());
+                 const matchTim = !this.timKerjaFilter || (tim && tim.toLowerCase().split('|').includes(this.timKerjaFilter.toLowerCase()));
                  return matchText && matchTim;
              },
              resetRekapFilters() {
@@ -135,13 +137,15 @@
                         $rowData = $rekapMatrix[$u->id] ?? null;
                         $scores = $rowData['scores'] ?? [];
                         $avg = $rowData['rata_tahunan'] ?? 0.0;
+                        $uTimFilter = implode('|', $u->tim_kerja_list);
+                        $uTimDisplay = $u->tim_kerja_display !== '-' ? $u->tim_kerja_display : ($u->unitKerja?->nama_pendek ?: '-');
                     @endphp
                     <tr class="hover:bg-slate-50/80 transition-colors"
-                        x-show="matchesRekap('{{ addslashes($u->nama_lengkap) }}', '{{ addslashes($u->nipbaru ?? '') }}', '{{ addslashes($u->tim_kerja ?: ($u->unitKerja?->nama_pendek ?: '')) }}')">
+                        x-show="matchesRekap('{{ addslashes($u->nama_lengkap) }}', '{{ addslashes($u->nipbaru ?? '') }}', '{{ addslashes($uTimFilter ?: $uTimDisplay) }}')">
                         <td class="py-2.5 px-3 text-center text-slate-500 font-medium">{{ $idx + 1 }}</td>
                         <td class="py-2.5 px-4 font-semibold text-slate-800">
                             <div>{{ $u->nama_lengkap }}</div>
-                            <div class="text-[10px] text-slate-500 font-normal">{{ $u->tim_kerja ?: ($u->unitKerja?->nama_pendek ?: '-') }}</div>
+                            <div class="text-[10px] text-slate-500 font-normal">{{ $uTimDisplay }}</div>
                         </td>
 
                         @for($m = 1; $m <= 12; $m++)

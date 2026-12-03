@@ -17,7 +17,7 @@
             @if(auth()->user()->isKasi())
                 <div class="px-3 py-1.5 rounded-lg bg-blue-50 border border-blue-200 text-xs font-bold text-blue-800 flex items-center gap-1.5">
                     <svg class="w-3.5 h-3.5 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z"></path></svg>
-                    <span>Tim: {{ auth()->user()->tim_kerja ?: (auth()->user()->unitKerja?->nama_panjang ?? 'Subbagian') }}</span>
+                    <span>Tim: {{ auth()->user()->led_tim_kerja_display !== '-' ? auth()->user()->led_tim_kerja_display : (auth()->user()->unitKerja?->nama_panjang ?? 'Subbagian') }}</span>
                 </div>
             @else
                 <select name="filter_pegawai" onchange="this.form.submit()" class="bg-slate-50 text-slate-800 text-xs font-semibold rounded-lg px-3 py-2 border border-slate-200">
@@ -50,7 +50,7 @@
                  const matchText = !q || name.toLowerCase().includes(q) || nip.toLowerCase().includes(q);
                  const matchTarget = !this.statusTarget || sTarget === this.statusTarget;
                  const matchRealisasi = !this.statusRealisasi || sRealisasi === this.statusRealisasi;
-                 const matchTim = !this.timKerja || tim === this.timKerja;
+                 const matchTim = !this.timKerja || (tim && tim.split('|').includes(this.timKerja));
                  return matchText && matchTarget && matchRealisasi && matchTim;
              },
              resetFilters() {
@@ -96,6 +96,7 @@
                     <option value="">Semua Status Realisasi</option>
                     <option value="diajukan">Perlu Dinilai</option>
                     <option value="disetujui">Realisasi Disetujui</option>
+                    <option value="ditolak">Ditolak / Revisi</option>
                     <option value="draft">Belum Diajukan / Ada</option>
                 </select>
 
@@ -147,16 +148,28 @@
                         $tCount = $targetCounts->get($u->id);
                         $sTarget = $pen?->status_target ?? 'draft';
                         $sRealisasi = $pen?->status_realisasi ?? 'draft';
+                        $uTimList = $u->tim_kerja_list;
+                        $uTimFilterStr = implode('|', $uTimList);
                     @endphp
-                    <tr x-show="matches('{{ addslashes($u->nama_lengkap) }}', '{{ $u->nipbaru ?: $u->niplama }}', '{{ addslashes($u->tim_kerja ?: '') }}', '{{ $sTarget }}', '{{ $sRealisasi }}')"
+                    <tr x-show="matches('{{ addslashes($u->nama_lengkap) }}', '{{ $u->nipbaru ?: $u->niplama }}', '{{ addslashes($uTimFilterStr) }}', '{{ $sTarget }}', '{{ $sRealisasi }}')"
                         class="hover:bg-slate-50/70 transition-colors">
                         <td class="py-3 px-3 text-center font-bold text-slate-500">{{ $idx + 1 }}</td>
                         <td class="py-3 px-3.5">
                             <span class="font-bold text-slate-900 block">{{ $u->nama_lengkap }}</span>
                             <span class="text-[10px] text-slate-400 font-mono">NIP: {{ $u->nipbaru ?: $u->niplama }}</span>
                         </td>
-                        <td class="py-3 px-3.5 text-slate-700 whitespace-nowrap">
-                            {{ $u->tim_kerja ?: '-' }}
+                        <td class="py-3 px-3.5 text-slate-700 min-w-[140px]">
+                            @if($u->pegawai && $u->pegawai->timKerjas->isNotEmpty())
+                                <div class="flex flex-wrap gap-1">
+                                    @foreach($u->pegawai->timKerjas as $tkItem)
+                                        <span class="inline-flex px-2 py-0.5 rounded text-[10px] font-semibold bg-blue-50 text-blue-700 border border-blue-100" title="{{ $tkItem->nama_tim }}">
+                                            {{ $tkItem->singkatan ?: $tkItem->nama_tim }}
+                                        </span>
+                                    @endforeach
+                                </div>
+                            @else
+                                {{ $u->tim_kerja ?: '-' }}
+                            @endif
                         </td>
                         <td class="py-3 px-3 text-center font-bold text-slate-800">
                             {{ $tCount ? $tCount->count : 0 }} Kegiatan
@@ -176,6 +189,8 @@
                         <td class="py-3 px-3 text-center">
                             @if($sRealisasi === 'disetujui')
                                 <span class="inline-flex px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800">Disetujui</span>
+                            @elseif($sRealisasi === 'ditolak')
+                                <span class="inline-flex px-2 py-0.5 rounded-full text-[10px] font-bold bg-red-100 text-red-800">Ditolak</span>
                             @elseif($sRealisasi === 'diajukan')
                                 <span class="inline-flex px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 animate-pulse">Perlu Dinilai</span>
                             @else

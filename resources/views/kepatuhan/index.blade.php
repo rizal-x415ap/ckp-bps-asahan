@@ -44,7 +44,7 @@
                         class="py-1.5 pl-3 pr-8 text-xs font-bold text-slate-800 bg-white border-0 focus:ring-0 cursor-pointer hover:bg-slate-50/60 transition-colors max-w-[280px]">
                     @foreach($subordinats as $sub)
                         <option value="{{ $sub->id }}" {{ $targetUser->id == $sub->id ? 'selected' : '' }}>
-                            {{ $sub->nama_lengkap }} ({{ $sub->tim_kerja ?: ($sub->unitKerja?->nama_panjang ?? 'BPS') }})
+                            {{ $sub->nama_lengkap }} ({{ $sub->tim_kerja_display !== '-' ? $sub->tim_kerja_display : ($sub->unitKerja?->nama_panjang ?? 'BPS') }})
                         </option>
                     @endforeach
                 </select>
@@ -85,7 +85,7 @@
                     Indikator Kepatuhan: {{ $targetUser->nama_lengkap }} ({{ $bulanNames[$bulan] }} {{ $tahun }})
                 </h3>
                 <p class="text-[11px] text-slate-500 mt-0.5">
-                    NIP: {{ $targetUser->nipbaru ?: $targetUser->niplama }} &bull; Tim Kerja: {{ $targetUser->tim_kerja ?: '-' }} &bull; Jabatan: {{ $targetUser->jabatan ?: $targetUser->role_label }}
+                    NIP: {{ $targetUser->nipbaru ?: $targetUser->niplama }} &bull; Tim Kerja: {{ $targetUser->tim_kerja_display }} &bull; Jabatan: {{ $targetUser->jabatan ?: $targetUser->role_label }}
                 </p>
             </div>
             <div>

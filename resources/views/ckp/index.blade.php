@@ -96,7 +96,7 @@
                 <div class="flex"><span class="w-36 text-slate-500 font-medium">Jabatan</span><span class="font-semibold text-slate-800">: {{ $user->jabatan ?: $user->role_label }}</span></div>
             </div>
             <div class="space-y-1.5">
-                <div class="flex"><span class="w-36 text-slate-500 font-medium">Tim Kerja / Unit</span><span class="font-semibold text-slate-800">: {{ $user->tim_kerja ?: ($user->unitKerja?->nama_panjang ?: '-') }}</span></div>
+                <div class="flex"><span class="w-36 text-slate-500 font-medium">Tim Kerja / Unit</span><span class="font-semibold text-slate-800">: {{ $user->tim_kerja_display !== '-' ? $user->tim_kerja_display : ($user->unitKerja?->nama_panjang ?: '-') }}</span></div>
                 <div class="flex"><span class="w-36 text-slate-500 font-medium">Golongan / Pangkat</span><span class="font-semibold text-slate-800">: {{ $user->golongan ? $user->golongan->nama_golongan . ' (' . $user->golongan->pangkat . ')' : '-' }}</span></div>
                 <div class="flex"><span class="w-36 text-slate-500 font-medium">Pejabat Penilai</span><span class="font-semibold text-slate-800">: {{ $penilai ? $penilai->nama_lengkap : 'Kepala BPS Kabupaten Asahan' }}</span></div>
                 <div class="flex"><span class="w-36 text-slate-500 font-medium">NIP Penilai</span><span class="font-semibold text-slate-800">: {{ $penilai?->nipbaru ?: '-' }}</span></div>

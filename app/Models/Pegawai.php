@@ -71,11 +71,74 @@ class Pegawai extends Model
     }
 
     /**
-     * Relasi ke Master Tim Kerja
+     * Relasi ke Master Tim Kerja (legacy kolom tunggal)
      */
     public function timKerjaDetail()
     {
         return $this->belongsTo(TimKerja::class, 'tim_kerja', 'nama_tim');
+    }
+
+    /**
+     * Relasi Many-to-Many ke Master Tim Kerja (Multi-Tim)
+     */
+    public function timKerjas()
+    {
+        return $this->belongsToMany(TimKerja::class, 'pegawai_tim_kerja', 'pegawai_id', 'tim_kerja_id')
+            ->withTimestamps()
+            ->orderBy('urutan', 'asc')
+            ->orderBy('nama_tim', 'asc');
+    }
+
+    /**
+     * Daftar nama tim yang diikuti pegawai (dari tabel pivot + fallback legacy tim_kerja)
+     */
+    public function getTimKerjaListAttribute(): array
+    {
+        $teams = $this->relationLoaded('timKerjas')
+            ? $this->timKerjas
+            : $this->timKerjas()->get();
+
+        if ($teams->isNotEmpty()) {
+            return $teams->pluck('nama_tim')->filter()->unique()->values()->all();
+        }
+
+        if (!empty($this->tim_kerja) && $this->tim_kerja !== '-') {
+            return [$this->tim_kerja];
+        }
+
+        return [];
+    }
+
+    /**
+     * Gabungan nama tim kerja untuk tampilan UI
+     */
+    public function getTimKerjaDisplayAttribute(): string
+    {
+        $list = $this->tim_kerja_list;
+        return count($list) > 0 ? implode(', ', $list) : '-';
+    }
+
+    /**
+     * Sinkronkan kolom legacy pegawais.tim_kerja berdasarkan keanggotaan pivot pegawai_tim_kerja
+     */
+    public function syncPrimaryTimKerja(): void
+    {
+        $teams = $this->timKerjas()->orderBy('urutan', 'asc')->orderBy('nama_tim', 'asc')->get();
+
+        if ($teams->isEmpty()) {
+            $primary = '-';
+        } else {
+            // Prioritaskan tim yang dipimpin jika pegawai merupakan ketua dari salah satu tim yang diikuti
+            $ledMatch = $this->user_id
+                ? $teams->first(fn($t) => (int) $t->ketua_id === (int) $this->user_id)
+                : null;
+            $primary = $ledMatch ? $ledMatch->nama_tim : $teams->first()->nama_tim;
+        }
+
+        if ($this->tim_kerja !== $primary) {
+            $this->tim_kerja = $primary;
+            $this->save();
+        }
     }
 
     /**

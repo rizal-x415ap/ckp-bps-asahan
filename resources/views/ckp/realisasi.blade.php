@@ -43,6 +43,10 @@
                 <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800">
                     <span class="w-2 h-2 rounded-full bg-emerald-500"></span> Telah Dinilai & Disetujui Atasan
                 </span>
+            @elseif($penilaian->status_realisasi === 'ditolak')
+                <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-red-100 text-red-800">
+                    <span class="w-2 h-2 rounded-full bg-red-500"></span> Ditolak / Perlu Perbaikan
+                </span>
             @elseif($penilaian->status_realisasi === 'diajukan')
                 <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-blue-100 text-blue-800">
                     <span class="w-2 h-2 rounded-full bg-blue-500"></span> Menunggu Penilaian Atasan
@@ -63,6 +67,19 @@
             </a>
         </div>
     </div>
+
+    @if($penilaian->status_realisasi === 'ditolak' && !empty($penilaian->catatan_atasan))
+    <div class="p-4 rounded-2xl bg-red-50 border border-red-200 text-red-900 flex items-start gap-3 shadow-xs">
+        <div class="w-9 h-9 rounded-xl bg-red-600 text-white flex items-center justify-center shrink-0">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"></path></svg>
+        </div>
+        <div class="text-xs space-y-1">
+            <h4 class="font-bold text-red-900">Realisasi CKP-R Dikembalikan oleh Atasan Penilai</h4>
+            <p class="text-red-800"><strong>Keterangan / Alasan Penolakan:</strong> {{ $penilaian->catatan_atasan }}</p>
+            <p class="text-[11px] text-red-700">Silakan perbaiki realisasi di bawah ini, lalu klik <strong>Simpan Realisasi</strong> dan <strong>Ajukan Realisasi ke Atasan</strong> kembali.</p>
+        </div>
+    </div>
+    @endif
 
     @if($targets->isEmpty())
     <div class="bg-white rounded-2xl p-12 text-center border border-slate-200/80 shadow-sm space-y-3">

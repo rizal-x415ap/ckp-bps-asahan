@@ -221,6 +221,8 @@
                         <td class="py-3 px-4 text-center">
                             @if($statusRealisasi === 'disetujui')
                                 <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-100 text-emerald-700">Disetujui</span>
+                            @elseif($statusRealisasi === 'ditolak')
+                                <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-red-100 text-red-700">Ditolak</span>
                             @elseif($statusRealisasi === 'diajukan')
                                 <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-100 text-amber-700">Diajukan</span>
                             @else
@@ -394,7 +396,7 @@
             <div>
                 <p class="text-xs font-medium text-slate-500 uppercase tracking-wider">Anggota Tim Kerja Anda</p>
                 <h3 class="text-2xl font-bold text-slate-900 mt-1">{{ $teamCount }} <span class="text-xs font-normal text-slate-400">Pegawai</span></h3>
-                <p class="text-xs text-slate-500 mt-1">{{ $user->tim_kerja ?: 'Unit Kerja' }}</p>
+                <p class="text-xs text-slate-500 mt-1">{{ $user->led_tim_kerja_display !== '-' ? $user->led_tim_kerja_display : 'Unit Kerja' }}</p>
             </div>
             <div class="w-12 h-12 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center">
                 <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197M13 7a4 4 0 11-8 0 4 4 0 018 0z"></path></svg>
@@ -480,7 +482,7 @@
     <div class="bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-hidden">
         <div class="p-5 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div>
-                <h3 class="text-sm font-bold text-slate-900 uppercase tracking-wider">Status Kinerja Anggota {{ $user->tim_kerja ?: 'Tim Kerja' }} ({{ $bulanNames[$bulan] }} {{ $tahun }})</h3>
+                <h3 class="text-sm font-bold text-slate-900 uppercase tracking-wider">Status Kinerja Anggota {{ $user->led_tim_kerja_display !== '-' ? $user->led_tim_kerja_display : 'Tim Kerja' }} ({{ $bulanNames[$bulan] }} {{ $tahun }})</h3>
                 <p class="text-xs text-slate-500 mt-0.5">Daftar staf bawahan langsung yang dinilai oleh Anda</p>
             </div>
             <div class="flex items-center gap-2">
@@ -539,6 +541,8 @@
                         <td class="py-3 px-4 text-center">
                             @if($statusRealisasi === 'disetujui')
                                 <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-100 text-emerald-700">Disetujui</span>
+                            @elseif($statusRealisasi === 'ditolak')
+                                <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-red-100 text-red-700">Ditolak</span>
                             @elseif($statusRealisasi === 'diajukan')
                                 <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-100 text-amber-700">Diajukan</span>
                             @else
@@ -618,8 +622,8 @@
                     <h3 class="text-2xl font-black text-blue-600 mt-1">{{ number_format($penilaian->capaian_kinerja, 2) }}</h3>
                     <p class="text-xs text-emerald-600 font-semibold mt-1">Disetujui Atasan</p>
                 @else
-                    <h3 class="text-sm font-bold text-amber-600 mt-2">Menunggu Penilaian</h3>
-                    <p class="text-xs text-slate-400 mt-1">{{ $penilaian && $penilaian->status_realisasi === 'diajukan' ? 'Sudah diajukan' : 'Belum diajukan' }}</p>
+                    <h3 class="text-sm font-bold {{ ($penilaian && $penilaian->status_realisasi === 'ditolak') ? 'text-red-600' : 'text-amber-600' }} mt-2">{{ ($penilaian && $penilaian->status_realisasi === 'ditolak') ? 'Ditolak / Revisi' : 'Menunggu Penilaian' }}</h3>
+                    <p class="text-xs text-slate-400 mt-1">{{ $penilaian && $penilaian->status_realisasi === 'diajukan' ? 'Sudah diajukan' : ($penilaian && $penilaian->status_realisasi === 'ditolak' ? 'Perlu perbaikan' : 'Belum diajukan') }}</p>
                 @endif
             </div>
             <div class="w-12 h-12 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center">

@@ -7,6 +7,7 @@ use App\Models\CkpPenilaian;
 use App\Models\CkpRealisasi;
 use App\Models\CkpTarget;
 use App\Models\MasterKegiatan;
+use App\Models\TimKerja;
 use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -56,7 +57,7 @@ class CkpController extends Controller
     {
         $tahun = (int) $request->input('tahun', date('Y'));
         $users = User::whereHas('pegawai')
-            ->with(['pegawai.unitKerja', 'pegawai.golongan', 'pegawai.jabatanFungsional', 'unitKerja', 'golongan', 'jabatanFungsional'])
+            ->with(['pegawai.unitKerja', 'pegawai.golongan', 'pegawai.jabatanFungsional', 'pegawai.timKerjas', 'unitKerja', 'golongan', 'jabatanFungsional'])
             ->orderBy('name', 'asc')
             ->get();
 
@@ -85,8 +86,9 @@ class CkpController extends Controller
         }
 
         $arrayTahun = range(2017, max(2030, (int)date('Y') + 1));
+        $timKerjaList = TimKerja::active()->orderBy('urutan', 'asc')->orderBy('nama_tim', 'asc')->pluck('nama_tim');
 
-        return view('ckp.rekap_all', compact('users', 'rekapMatrix', 'tahun', 'arrayTahun'));
+        return view('ckp.rekap_all', compact('users', 'rekapMatrix', 'tahun', 'arrayTahun', 'timKerjaList'));
     }
 
     /**
@@ -204,18 +206,32 @@ class CkpController extends Controller
 
         // Atasan Penilai
         $penilai = User::where('role', 'kepala')->first();
-        if ($user->role === 'staf' || $user->role === 'ksk') {
-            $userTim = $user->tim_kerja;
-            $userUnit = $user->id_unitkerja;
-            $kasiPenilai = User::where('role', 'kasi')
-                ->where(function ($q) use ($userTim, $userUnit) {
-                    if (!empty($userTim) && $userTim !== '-') {
-                        $q->whereHas('pegawai', fn($pq) => $pq->where('tim_kerja', $userTim));
-                    } elseif (!empty($userUnit)) {
-                        $q->whereHas('pegawai', fn($pq) => $pq->where('id_unitkerja', $userUnit));
-                    }
-                })
-                ->first();
+        if ($penilaian && $penilaian->penilai_id) {
+            $assignedPenilai = User::with(['pegawai.golongan', 'golongan'])->find($penilaian->penilai_id);
+            if ($assignedPenilai) {
+                $penilai = $assignedPenilai;
+            }
+        } elseif ($user->role === 'staf' || $user->role === 'ksk') {
+            $kasiPenilai = null;
+            $primaryTeam = $user->pegawai?->timKerjas()->whereNotNull('ketua_id')->first();
+            if ($primaryTeam && $primaryTeam->ketua_id) {
+                $kasiPenilai = User::find($primaryTeam->ketua_id);
+            }
+
+            if (!$kasiPenilai) {
+                $userTim = $user->tim_kerja;
+                $userUnit = $user->id_unitkerja;
+                $kasiPenilai = User::where('role', 'kasi')
+                    ->where(function ($q) use ($userTim, $userUnit) {
+                        if (!empty($userTim) && $userTim !== '-') {
+                            $q->whereHas('pegawai', fn($pq) => $pq->where('tim_kerja', $userTim));
+                        } elseif (!empty($userUnit)) {
+                            $q->whereHas('pegawai', fn($pq) => $pq->where('id_unitkerja', $userUnit));
+                        }
+                    })
+                    ->first();
+            }
+
             if ($kasiPenilai) {
                 $penilai = $kasiPenilai;
             }

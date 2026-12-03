@@ -47,9 +47,12 @@ class TimKerjaController extends Controller
         // Statistik ringkas
         $totalTim = TimKerja::count();
         $timAktif = TimKerja::where('is_active', true)->count();
-        $totalPegawaiBertim = Pegawai::whereNotNull('tim_kerja')
-            ->whereNotIn('tim_kerja', ['', '-'])
-            ->count();
+        $totalPegawaiBertim = Pegawai::where(function ($q) {
+            $q->whereHas('timKerjas')
+              ->orWhere(function ($sq) {
+                  $sq->whereNotNull('tim_kerja')->whereNotIn('tim_kerja', ['', '-']);
+              });
+        })->count();
 
         return view('master.tim_kerja', compact(
             'timKerjas',
@@ -60,6 +63,78 @@ class TimKerjaController extends Controller
             'timAktif',
             'totalPegawaiBertim'
         ));
+    }
+
+    /**
+     * Halaman Matriks Penentuan Anggota Tim Kerja (Role Kepala & Admin)
+     */
+    public function anggotaIndex(Request $request)
+    {
+        $timKerjas = TimKerja::active()
+            ->with('ketua')
+            ->withCount('anggota')
+            ->orderBy('urutan', 'asc')
+            ->orderBy('nama_tim', 'asc')
+            ->get();
+
+        $pegawais = Pegawai::with(['user', 'timKerjas', 'jabatanFungsional', 'unitKerja'])
+            ->whereHas('user', function ($q) {
+                $q->whereNotIn('role', ['admin', 'kepala']);
+            })
+            ->orderBy('nama', 'asc')
+            ->get();
+
+        $membershipMap = [];
+        foreach ($pegawais as $p) {
+            $membershipMap[$p->id] = $p->timKerjas->pluck('id')->map(fn($id) => (int) $id)->values()->all();
+        }
+
+        return view('master.tim_kerja_anggota', compact(
+            'timKerjas',
+            'pegawais',
+            'membershipMap'
+        ));
+    }
+
+    /**
+     * Simpan / Toggle keanggotaan pegawai dalam tim kerja secara otomatis (AJAX)
+     */
+    public function toggleAnggota(Request $request)
+    {
+        $validated = $request->validate([
+            'pegawai_id' => ['required', 'integer', 'exists:pegawais,id'],
+            'tim_kerja_id' => ['required', 'integer', 'exists:tim_kerjas,id'],
+            'checked' => ['required', 'boolean'],
+        ]);
+
+        $pegawai = Pegawai::with('user')->findOrFail($validated['pegawai_id']);
+        $timKerja = TimKerja::findOrFail($validated['tim_kerja_id']);
+        $checked = (bool) $validated['checked'];
+
+        if ($checked) {
+            $pegawai->timKerjas()->syncWithoutDetaching([$timKerja->id]);
+            $actionLabel = 'dimasukkan ke';
+        } else {
+            $pegawai->timKerjas()->detach($timKerja->id);
+            $actionLabel = 'dikeluarkan dari';
+        }
+
+        $pegawai->syncPrimaryTimKerja();
+
+        $timLabel = $timKerja->singkatan ?: $timKerja->nama_tim;
+        $pegawaiTeamCount = $pegawai->timKerjas()->count();
+        $timMemberCount = $timKerja->anggota()->count();
+
+        return response()->json([
+            'success' => true,
+            'message' => "{$pegawai->nama} berhasil {$actionLabel} tim {$timLabel}.",
+            'pegawai_id' => $pegawai->id,
+            'tim_kerja_id' => $timKerja->id,
+            'checked' => $checked,
+            'pegawai_team_count' => $pegawaiTeamCount,
+            'tim_member_count' => $timMemberCount,
+            'primary_tim_kerja' => $pegawai->tim_kerja,
+        ]);
     }
 
     /**
@@ -140,17 +215,20 @@ class TimKerjaController extends Controller
     public function destroy(TimKerja $timKerja)
     {
         $namaTim = $timKerja->nama_tim;
-        $anggotaCount = Pegawai::where('tim_kerja', $namaTim)->count();
-
-        // Update pegawai agar tidak tertaut ke tim yang dihapus
-        if ($anggotaCount > 0) {
-            Pegawai::where('tim_kerja', $namaTim)->update(['tim_kerja' => '-']);
-        }
+        $affectedPegawais = $timKerja->anggota()->get();
+        $legacyPegawais = Pegawai::where('tim_kerja', $namaTim)->get();
+        $allAffected = $affectedPegawais->merge($legacyPegawais)->unique('id');
+        $anggotaCount = $allAffected->count();
 
         $timKerja->delete();
 
+        // Sinkronkan kembali kolom primary tim_kerja milik pegawai yang terdampak
+        foreach ($allAffected as $p) {
+            $p->syncPrimaryTimKerja();
+        }
+
         $infoMsg = $anggotaCount > 0 
-            ? "Tim Kerja '{$namaTim}' berhasil dihapus. {$anggotaCount} pegawai yang terhubung dialihkan ke status tanpa tim (-)."
+            ? "Tim Kerja '{$namaTim}' berhasil dihapus. Data keanggotaan {$anggotaCount} pegawai yang terhubung telah diperbarui."
             : "Tim Kerja '{$namaTim}' berhasil dihapus.";
 
         return redirect()->route('master.tim-kerja.index')->with('success', $infoMsg);

@@ -57,7 +57,7 @@
                 </div>
                 <div class="p-3 bg-slate-50 rounded-xl">
                     <span class="block text-[11px] font-semibold text-slate-400 uppercase">Tim Kerja / Unit Kerja</span>
-                    <span class="font-bold text-slate-800 text-sm mt-0.5 block">{{ $user->tim_kerja ?: ($user->unitKerja?->nama_panjang ?: '-') }}</span>
+                    <span class="font-bold text-slate-800 text-sm mt-0.5 block">{{ $user->tim_kerja_display !== '-' ? $user->tim_kerja_display : ($user->unitKerja?->nama_panjang ?: '-') }}</span>
                 </div>
                 <div class="p-3 bg-slate-50 rounded-xl">
                     <span class="block text-[11px] font-semibold text-slate-400 uppercase">Status Kepegawaian</span>

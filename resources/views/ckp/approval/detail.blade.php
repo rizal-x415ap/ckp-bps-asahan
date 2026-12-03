@@ -4,7 +4,59 @@
 
 @section('content')
 
-<div class="space-y-6">
+@php
+    $realisasiItemsInit = [];
+    foreach ($targets as $t) {
+        $akT = (float) $t->angka_kredit;
+        if ($akT <= 0 && $t->masterKegiatan) {
+            $akT = $t->masterKegiatan->getAngkaKreditForJenjang($user->jabatanFungsional?->kode);
+        }
+        $realisasiItemsInit[$t->id] = [
+            'target_qty' => (float) $t->target_kuantitas,
+            'ak_target' => $akT,
+            'realisasi_qty' => (float) ($t->realisasi?->realisasi_kuantitas ?? 0),
+        ];
+    }
+@endphp
+
+<div class="space-y-6"
+     x-data="{
+         items: {{ json_encode($realisasiItemsInit) }},
+         rowPersen(id) {
+             const it = this.items[id];
+             if (!it || it.target_qty <= 0) return '100.0%';
+             const pct = (Math.max(0, Number(it.realisasi_qty) || 0) / it.target_qty) * 100;
+             return pct.toFixed(1) + '%';
+         },
+         rowPersenNum(id) {
+             const it = this.items[id];
+             if (!it || it.target_qty <= 0) return 100;
+             return (Math.max(0, Number(it.realisasi_qty) || 0) / it.target_qty) * 100;
+         },
+         rowAk(id) {
+             const it = this.items[id];
+             if (!it) return '0.0000';
+             const qty = Math.max(0, Number(it.realisasi_qty) || 0);
+             const ak = it.target_qty > 0 ? (qty / it.target_qty) * it.ak_target : it.ak_target;
+             return ak.toFixed(4);
+         },
+         totalAkTarget() {
+             return Object.values(this.items).reduce((s, it) => s + (Number(it.ak_target) || 0), 0);
+         },
+         totalAkRealisasi() {
+             return Object.values(this.items).reduce((s, it) => {
+                 const qty = Math.max(0, Number(it.realisasi_qty) || 0);
+                 const ak = it.target_qty > 0 ? (qty / it.target_qty) * it.ak_target : it.ak_target;
+                 return s + ak;
+             }, 0);
+         },
+         poinBebanKerja() {
+             const t = this.totalAkTarget();
+             if (t <= 0) return '0.00';
+             const p = Math.min(20, Math.max(0, (this.totalAkRealisasi() / t) * 20));
+             return p.toFixed(2);
+         }
+     }">
 
     <!-- Top Breadcrumb & Return -->
     <div class="flex items-center justify-between">
@@ -29,7 +81,7 @@
             <h2 class="text-xl font-bold text-slate-900 mt-1">{{ $user->nama_lengkap }}</h2>
             <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-500 mt-1">
                 <span>NIP: <strong>{{ $user->nipbaru ?: $user->niplama }}</strong></span>
-                <span>Tim Kerja: <strong>{{ $user->tim_kerja ?: '-' }}</strong></span>
+                <span>Tim Kerja: <strong>{{ $user->tim_kerja_display }}</strong></span>
                 <span>Jabatan: <strong>{{ $user->jabatan ?: '-' }}</strong></span>
                 <span>Golongan: <strong>{{ $user->golongan?->nama_golongan ?? '-' }}</strong></span>
                 <span class="inline-flex px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-100 text-blue-800">{{ $user->status_pegawai }}</span>
@@ -114,10 +166,41 @@
 
     <!-- SECTION 2: PENILAIAN KUALITAS & APPROVAL REALISASI CKP-R -->
     <div class="bg-white rounded-2xl border border-slate-200/80 shadow-sm p-6 space-y-4">
-        <div class="border-b border-slate-100 pb-3">
-            <h3 class="text-sm font-bold text-slate-900 uppercase tracking-wider">2. Penilaian Kualitas & Persetujuan Realisasi (CKP-R)</h3>
-            <p class="text-xs text-slate-500">Berikan penilaian persentase kualitas (0 - 100) untuk setiap capaian kegiatan pegawai</p>
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-3">
+            <div>
+                <h3 class="text-sm font-bold text-slate-900 uppercase tracking-wider">2. Penilaian Kualitas & Persetujuan Realisasi (CKP-R)</h3>
+                <p class="text-xs text-slate-500">Ubah nilai realisasi jika diperlukan, berikan nilai kualitas (0 - 100), setujui atau tolak capaian kegiatan pegawai</p>
+            </div>
+            <div class="shrink-0">
+                @if($penilaian->status_realisasi === 'disetujui')
+                    <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800">
+                        &check; Realisasi Disetujui ({{ $penilaian->tgl_disetujui_realisasi?->format('d/m/Y') }})
+                    </span>
+                @elseif($penilaian->status_realisasi === 'ditolak')
+                    <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-red-100 text-red-800">
+                        &times; Realisasi Ditolak / Revisi
+                    </span>
+                @elseif($penilaian->status_realisasi === 'diajukan')
+                    <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-amber-100 text-amber-800">
+                        Menunggu Penilaian Atasan
+                    </span>
+                @else
+                    <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-slate-100 text-slate-700">
+                        Draft
+                    </span>
+                @endif
+            </div>
         </div>
+
+        @if($penilaian->status_realisasi === 'ditolak' && !empty($penilaian->catatan_atasan))
+        <div class="p-3.5 rounded-xl bg-red-50 border border-red-200 text-red-800 text-xs flex items-start gap-2.5">
+            <svg class="w-4 h-4 text-red-600 shrink-0 mt-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
+            <div>
+                <span class="font-bold block">Catatan Penolakan Saat Ini:</span>
+                <span>{{ $penilaian->catatan_atasan }}</span>
+            </div>
+        </div>
+        @endif
 
         @if($targets->isEmpty())
         <p class="text-xs text-slate-400 py-6 text-center">Target kegiatan belum tersedia.</p>
@@ -133,7 +216,7 @@
                             <th class="py-2.5 px-3.5">Uraian Kegiatan</th>
                             <th class="py-2.5 px-3 text-center">Satuan</th>
                             <th class="py-2.5 px-3 text-center">Target</th>
-                            <th class="py-2.5 px-3 text-center">Realisasi</th>
+                            <th class="py-2.5 px-3 text-center w-28">Realisasi</th>
                             <th class="py-2.5 px-3 text-center">% Kuantitas</th>
                             <th class="py-2.5 px-3 text-center w-28">Nilai Kualitas (%)</th>
                             <th class="py-2.5 px-3 text-center">AK Riil</th>
@@ -147,8 +230,17 @@
                             <td class="py-2.5 px-3.5 font-bold text-slate-800">{{ $t->uraian_kegiatan }}</td>
                             <td class="py-2.5 px-3 text-center text-slate-600">{{ $t->satuan }}</td>
                             <td class="py-2.5 px-3 text-center font-bold text-slate-700">{{ number_format($t->target_kuantitas, 0) }}</td>
-                            <td class="py-2.5 px-3 text-center font-bold text-slate-900">{{ number_format($t->realisasi?->realisasi_kuantitas ?? 0, 0) }}</td>
-                            <td class="py-2.5 px-3 text-center font-bold {{ ($t->realisasi?->persen_kuantitas ?? 0) >= 100 ? 'text-emerald-600' : 'text-amber-600' }}">
+                            <td class="py-2 px-2 text-center">
+                                <input type="number"
+                                       step="0.01"
+                                       min="0"
+                                       name="realisasi[{{ $t->id }}]"
+                                       x-model.number="items[{{ $t->id }}].realisasi_qty"
+                                       class="w-24 px-2 py-1 text-center font-bold rounded-lg border border-slate-300 text-xs focus:ring-1 focus:ring-blue-500 bg-white">
+                            </td>
+                            <td class="py-2.5 px-3 text-center font-bold"
+                                :class="rowPersenNum({{ $t->id }}) >= 100 ? 'text-emerald-600' : 'text-amber-600'"
+                                x-text="rowPersen({{ $t->id }})">
                                 {{ number_format($t->realisasi?->persen_kuantitas ?? 0, 1) }}%
                             </td>
                             <td class="py-2 px-2 text-center">
@@ -160,7 +252,9 @@
                                        value="{{ $t->realisasi?->kualitas ?? 100 }}" 
                                        class="w-20 px-2 py-1 text-center font-bold rounded-lg border border-slate-300 text-xs focus:ring-1 focus:ring-blue-500 bg-white">
                             </td>
-                            <td class="py-2.5 px-3 text-center font-bold text-blue-600">{{ number_format($t->realisasi?->angka_kredit_riil ?? 0, 4) }}</td>
+                            <td class="py-2.5 px-3 text-center font-bold text-blue-600" x-text="rowAk({{ $t->id }})">
+                                {{ number_format($t->realisasi?->angka_kredit_riil ?? 0, 4) }}
+                            </td>
                             <td class="py-2.5 px-3.5 text-slate-600">{{ $t->realisasi?->keterangan ?: '-' }}</td>
                         </tr>
                         @endforeach
@@ -168,9 +262,13 @@
                     <tfoot>
                         <tr class="bg-slate-50 font-bold border-t border-slate-200 text-slate-800">
                             <td colspan="7" class="py-2.5 px-3 text-right uppercase text-[11px]">Total AK Realisasi / Target:</td>
-                            <td class="py-2.5 px-3 text-center text-blue-700 font-extrabold">{{ number_format($totalAkRealisasi, 4) }} / {{ number_format($totalAkTarget, 4) }}</td>
+                            <td class="py-2.5 px-3 text-center text-blue-700 font-extrabold">
+                                <span x-text="totalAkRealisasi().toFixed(4) + ' / ' + totalAkTarget().toFixed(4)">
+                                    {{ number_format($totalAkRealisasi, 4) }} / {{ number_format($totalAkTarget, 4) }}
+                                </span>
+                            </td>
                             <td class="py-2.5 px-3.5 text-xs text-slate-500 font-normal">
-                                Poin Beban Kerja: ({{ number_format($totalAkRealisasi, 4) }} / {{ number_format($totalAkTarget, 4) }}) &times; 20% = <strong class="text-emerald-700 font-bold">{{ number_format($bebanKerjaPoin, 2) }}</strong> / 20.00
+                                Poin Beban Kerja: (<span x-text="totalAkRealisasi().toFixed(4)">{{ number_format($totalAkRealisasi, 4) }}</span> / <span x-text="totalAkTarget().toFixed(4)">{{ number_format($totalAkTarget, 4) }}</span>) &times; 20% = <strong class="text-emerald-700 font-bold" x-text="poinBebanKerja()">{{ number_format($bebanKerjaPoin, 2) }}</strong> / 20.00
                             </td>
                         </tr>
                     </tfoot>
@@ -179,11 +277,22 @@
 
             <!-- Catatan Evaluasi Atasan -->
             <div>
-                <label class="block text-xs font-semibold text-slate-700 mb-1">Catatan / Evaluasi Atasan Penilai</label>
-                <textarea name="catatan_atasan" rows="3" class="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs focus:ring-2 focus:ring-blue-500 focus:bg-white" placeholder="Contoh: Kinerja baik, seluruh target terselesaikan tepat waktu sesuai standar kuantitas dan mutu BPS.">{{ $penilaian->catatan_atasan }}</textarea>
+                <label class="block text-xs font-semibold text-slate-700 mb-1">Catatan / Evaluasi / Keterangan Atasan Penilai</label>
+                <textarea name="catatan_atasan" rows="3" class="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs focus:ring-2 focus:ring-blue-500 focus:bg-white" placeholder="Contoh: Kinerja baik, seluruh target terselesaikan tepat waktu; atau tuliskan keterangan revisi jika ingin menolak CKP-R...">{{ old('catatan_atasan', $penilaian->catatan_atasan) }}</textarea>
+                @if(isset($errors) && $errors->has('catatan_atasan'))
+                    <p class="text-[11px] text-red-600 mt-1 font-medium">{{ $errors->first('catatan_atasan') }}</p>
+                @endif
             </div>
 
-            <div class="flex items-center justify-end gap-3 pt-3 border-t border-slate-100">
+            <div class="flex flex-wrap items-center justify-end gap-3 pt-3 border-t border-slate-100">
+                <button type="submit"
+                        formaction="{{ route('ckp.approval.reject-realisasi', [$user->id, $bulan, $tahun]) }}"
+                        class="px-4 py-2.5 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-semibold shadow-sm transition-all flex items-center gap-2"
+                        style="background-color: #dc2626; color: #ffffff;">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 14l2-2m0 0l2-2m-2 2l-2-2m2 2l2 2m7-2a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
+                    <span>Tolak CKP-R</span>
+                </button>
+
                 <button type="submit" class="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold shadow-md shadow-emerald-600/20 transition-all flex items-center gap-2">
                     <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
                     <span>Simpan Nilai & Setujui CKP-R</span>

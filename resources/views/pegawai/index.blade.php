@@ -10,7 +10,11 @@
     akunModalOpen: false,
     editData: {},
     openEdit(p) {
-        this.editData = { ...p, name: p.nama || p.name };
+        this.editData = { 
+            ...p, 
+            name: p.nama || p.name,
+            tim_kerja_ids: Array.isArray(p.tim_kerjas) ? p.tim_kerjas.map(t => Number(t.id)) : []
+        };
         this.editModalOpen = true;
     },
     openAkun(p) {
@@ -133,8 +137,18 @@
                         </td>
 
                         <!-- 6. Tim Kerja -->
-                        <td class="py-3 px-3.5 whitespace-nowrap text-slate-700">
-                            {{ $p->tim_kerja ?: ($p->unitKerja?->nama_pendek ?? '-') }}
+                        <td class="py-3 px-3.5 text-slate-700 min-w-[160px]">
+                            @if($p->timKerjas->isNotEmpty())
+                                <div class="flex flex-wrap gap-1">
+                                    @foreach($p->timKerjas as $tkItem)
+                                        <span class="inline-flex px-2 py-0.5 rounded text-[10px] font-semibold bg-blue-50 text-blue-700 border border-blue-100" title="{{ $tkItem->nama_tim }}">
+                                            {{ $tkItem->singkatan ?: $tkItem->nama_tim }}
+                                        </span>
+                                    @endforeach
+                                </div>
+                            @else
+                                {{ $p->tim_kerja ?: ($p->unitKerja?->nama_pendek ?? '-') }}
+                            @endif
                         </td>
 
                         <!-- 7. Gol.Akhir -->
@@ -263,14 +277,16 @@
 
                     <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                         <div>
-                            <label class="block text-xs font-semibold text-slate-700 mb-1">Tim Kerja</label>
-                            <select name="tim_kerja" class="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs focus:ring-2 focus:ring-blue-500 focus:bg-white">
-                                <option value="">-- Pilih Tim Kerja --</option>
+                            <label class="block text-xs font-semibold text-slate-700 mb-1">Tim Kerja (Bisa pilih &gt; 1 tim)</label>
+                            <input type="hidden" name="tim_kerja_ids_submitted" value="1">
+                            <div class="max-h-32 overflow-y-auto rounded-xl bg-slate-50 border border-slate-200 p-2 space-y-1">
                                 @foreach($masterTimKerja as $tk)
-                                    <option value="{{ $tk->nama_tim }}">{{ $tk->nama_tim }}</option>
+                                    <label class="flex items-center gap-2 text-xs text-slate-700 cursor-pointer hover:bg-white px-1.5 py-0.5 rounded">
+                                        <input type="checkbox" name="tim_kerja_ids[]" value="{{ $tk->id }}" class="rounded border-slate-300 text-blue-600 focus:ring-blue-500">
+                                        <span class="truncate" title="{{ $tk->nama_tim }}">{{ $tk->nama_tim }}@if($tk->singkatan) ({{ $tk->singkatan }})@endif</span>
+                                    </label>
                                 @endforeach
-                                <option value="-">- (Tanpa Tim / Pimpinan)</option>
-                            </select>
+                            </div>
                         </div>
                         <div>
                             <label class="block text-xs font-semibold text-slate-700 mb-1">Jenjang Jabatan Fungsional</label>
@@ -385,14 +401,16 @@
 
                     <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                         <div>
-                            <label class="block text-xs font-semibold text-slate-700 mb-1">Tim Kerja</label>
-                            <select name="tim_kerja" x-model="editData.tim_kerja" class="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs focus:ring-2 focus:ring-blue-500 focus:bg-white">
-                                <option value="">-- Pilih Tim Kerja --</option>
+                            <label class="block text-xs font-semibold text-slate-700 mb-1">Tim Kerja (Bisa pilih &gt; 1 tim)</label>
+                            <input type="hidden" name="tim_kerja_ids_submitted" value="1">
+                            <div class="max-h-32 overflow-y-auto rounded-xl bg-slate-50 border border-slate-200 p-2 space-y-1">
                                 @foreach($masterTimKerja as $tk)
-                                    <option value="{{ $tk->nama_tim }}">{{ $tk->nama_tim }}</option>
+                                    <label class="flex items-center gap-2 text-xs text-slate-700 cursor-pointer hover:bg-white px-1.5 py-0.5 rounded">
+                                        <input type="checkbox" name="tim_kerja_ids[]" value="{{ $tk->id }}" x-model="editData.tim_kerja_ids" class="rounded border-slate-300 text-blue-600 focus:ring-blue-500">
+                                        <span class="truncate" title="{{ $tk->nama_tim }}">{{ $tk->nama_tim }}@if($tk->singkatan) ({{ $tk->singkatan }})@endif</span>
+                                    </label>
                                 @endforeach
-                                <option value="-">- (Tanpa Tim / Pimpinan)</option>
-                            </select>
+                            </div>
                         </div>
                         <div>
                             <label class="block text-xs font-semibold text-slate-700 mb-1">Jenjang Jabatan Fungsional</label>

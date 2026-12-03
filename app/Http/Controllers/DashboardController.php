@@ -10,6 +10,7 @@ use App\Models\MasterKegiatan;
 use App\Models\MasterKepatuhan;
 use App\Models\Pegawai;
 use App\Models\SkpTahunan;
+use App\Models\TimKerja;
 use App\Models\UnitKerja;
 use App\Models\User;
 use Illuminate\Http\Request;
@@ -150,30 +151,31 @@ class DashboardController extends Controller
                 ->limit(10)
                 ->get();
 
-            // Ringkasan per Tim Kerja
-            $timKerjaList = Pegawai::whereNotNull('tim_kerja')
-                ->distinct()
-                ->pluck('tim_kerja')
-                ->filter(fn($tk) => $tk !== '' && $tk !== '-')
-                ->values();
+            // Ringkasan per Tim Kerja (menggunakan relasi multi-tim pegawai_tim_kerja)
+            $activeTeams = TimKerja::active()
+                ->with(['anggota'])
+                ->orderBy('urutan', 'asc')
+                ->orderBy('nama_tim', 'asc')
+                ->get();
 
             $timKerjaOverview = [];
-            foreach ($timKerjaList as $tk) {
-                $memberIds = Pegawai::where('tim_kerja', $tk)->pluck('user_id');
+            foreach ($activeTeams as $tk) {
+                $memberIds = $tk->anggota->pluck('user_id')->filter()->unique()->values();
                 $memberCount = $memberIds->count();
-                $targetSubmitted = CkpTarget::whereIn('user_id', $memberIds)
+                $targetSubmitted = $memberCount > 0 ? CkpTarget::whereIn('user_id', $memberIds)
                     ->where('bulan', $bulan)
                     ->where('tahun', $tahun)
                     ->distinct('user_id')
-                    ->count('user_id');
-                $realisasiApproved = CkpPenilaian::whereIn('user_id', $memberIds)
+                    ->count('user_id') : 0;
+                $realisasiApproved = $memberCount > 0 ? CkpPenilaian::whereIn('user_id', $memberIds)
                     ->where('bulan', $bulan)
                     ->where('tahun', $tahun)
                     ->where('status_realisasi', 'disetujui')
-                    ->count();
+                    ->count() : 0;
 
                 $timKerjaOverview[] = [
-                    'nama' => $tk,
+                    'nama' => $tk->nama_tim,
+                    'singkatan' => $tk->singkatan,
                     'total' => $memberCount,
                     'target_submitted' => $targetSubmitted,
                     'realisasi_approved' => $realisasiApproved,

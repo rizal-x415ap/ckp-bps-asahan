@@ -74,6 +74,7 @@ Route::middleware('auth')->group(function () {
             Route::post('/target/{user}/{bulan}/{tahun}', [CkpApprovalController::class, 'approveTarget'])->name('approve-target');
             Route::post('/target-batal/{user}/{bulan}/{tahun}', [CkpApprovalController::class, 'batalApproveTarget'])->name('batal-target');
             Route::post('/realisasi/{user}/{bulan}/{tahun}', [CkpApprovalController::class, 'approveRealisasi'])->name('approve-realisasi');
+            Route::post('/realisasi-tolak/{user}/{bulan}/{tahun}', [CkpApprovalController::class, 'rejectRealisasi'])->name('reject-realisasi');
         });
 
         // Kepatuhan Bulanan (Admin, Kepala, Kasi)
@@ -130,6 +131,8 @@ Route::middleware('auth')->group(function () {
 
         Route::prefix('tim-kerja')->name('tim-kerja.')->group(function () {
             Route::get('/', [TimKerjaController::class, 'index'])->name('index');
+            Route::get('/anggota', [TimKerjaController::class, 'anggotaIndex'])->name('anggota');
+            Route::post('/anggota/toggle', [TimKerjaController::class, 'toggleAnggota'])->name('anggota.toggle');
             Route::post('/', [TimKerjaController::class, 'store'])->name('store');
             Route::put('/{timKerja}', [TimKerjaController::class, 'update'])->name('update');
             Route::delete('/{timKerja}', [TimKerjaController::class, 'destroy'])->name('destroy');

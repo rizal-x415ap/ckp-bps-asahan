@@ -116,19 +116,22 @@ class TimKerja extends Model
     }
 
     /**
-     * Anggota tim kerja berdasarkan kecocokan nama tim di pegawais.tim_kerja
+     * Anggota tim kerja melalui tabel pivot multi-tim (pegawai_tim_kerja)
      */
     public function anggota()
     {
-        return $this->hasMany(Pegawai::class, 'tim_kerja', 'nama_tim');
+        return $this->belongsToMany(Pegawai::class, 'pegawai_tim_kerja', 'tim_kerja_id', 'pegawai_id')
+            ->withTimestamps();
     }
 
     /**
-     * Akun User anggota tim kerja via Pegawai
+     * Akun User anggota tim kerja via Pegawai (Multi-Tim)
      */
     public function anggotaUsers()
     {
-        return $this->hasManyThrough(User::class, Pegawai::class, 'tim_kerja', 'id', 'nama_tim', 'user_id');
+        return User::whereHas('pegawai.timKerjas', function ($q) {
+            $q->where('tim_kerjas.id', $this->id);
+        });
     }
 
     /**

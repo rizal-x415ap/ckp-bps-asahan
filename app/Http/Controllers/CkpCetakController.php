@@ -677,7 +677,15 @@ class CkpCetakController extends Controller
             return User::where('role', 'kepala')->first() ?: $user;
         }
 
-        // Staf / KSK: cari ketua tim dari tim kerja
+        // Staf / KSK: cari ketua tim dari tim kerja (pivot multi-tim atau legacy tim_kerja)
+        if ($user->pegawai) {
+            $primaryTeam = $user->pegawai->timKerjas()->whereNotNull('ketua_id')->first();
+            if ($primaryTeam && $primaryTeam->ketua_id) {
+                $ketua = User::with(['pegawai.golongan', 'golongan'])->find($primaryTeam->ketua_id);
+                if ($ketua && $ketua->id !== $user->id) return $ketua;
+            }
+        }
+
         if ($user->tim_kerja) {
             $tim = TimKerja::where('nama_tim', $user->tim_kerja)->first();
             if ($tim && $tim->ketua_id) {

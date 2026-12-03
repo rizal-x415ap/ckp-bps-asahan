@@ -132,9 +132,9 @@
 
             <!-- 3. ROLE: KEPALA BPS -->
             @if(auth()->user()->isKepala())
-            <div x-data="{ openMaster: {{ request()->routeIs('pegawai.*', 'master.tim-kerja.*', 'master.kegiatan.*', 'master.kepatuhan.*') ? 'true' : 'false' }} }">
+            <div x-data="{ openMaster: {{ request()->routeIs('pegawai.*', 'master.tim-kerja.index', 'master.kegiatan.*', 'master.kepatuhan.*') ? 'true' : 'false' }} }">
                 <button @click="openMaster = !openMaster"
-                    class="w-full flex items-center justify-between px-3 py-2 rounded-lg text-sm font-medium transition-colors {{ request()->routeIs('pegawai.*', 'master.tim-kerja.*', 'master.kegiatan.*', 'master.kepatuhan.*') ? 'bg-slate-800 text-white font-semibold' : 'text-slate-300 hover:bg-slate-800 hover:text-white' }}">
+                    class="w-full flex items-center justify-between px-3 py-2 rounded-lg text-sm font-medium transition-colors {{ request()->routeIs('pegawai.*', 'master.tim-kerja.index', 'master.kegiatan.*', 'master.kepatuhan.*') ? 'bg-slate-800 text-white font-semibold' : 'text-slate-300 hover:bg-slate-800 hover:text-white' }}">
                     <div class="flex items-center gap-3">
                         <svg class="w-5 h-5 text-current" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 7v10c0 2 1 3 3 3h10c2 0 3-1 3-3V7c0-2-1-3-3-3H7C5 4 4 5 4 7z"></path>
@@ -151,7 +151,7 @@
                         Master Pegawai
                     </a>
                     <a href="{{ route('master.tim-kerja.index') }}"
-                        class="block px-3 py-1.5 rounded-lg text-xs font-medium transition-colors {{ request()->routeIs('master.tim-kerja.*') ? 'bg-blue-600 text-white font-semibold shadow-sm' : 'text-slate-400 hover:text-white hover:bg-slate-800' }}">
+                        class="block px-3 py-1.5 rounded-lg text-xs font-medium transition-colors {{ request()->routeIs('master.tim-kerja.index') ? 'bg-blue-600 text-white font-semibold shadow-sm' : 'text-slate-400 hover:text-white hover:bg-slate-800' }}">
                         Master Tim Kerja
                     </a>
                     <a href="{{ route('master.kegiatan.index') }}"
@@ -196,6 +196,14 @@
                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"></path>
                         </svg>
                         <span>Kepatuhan Satker</span>
+                    </a>
+
+                    <a href="{{ route('master.tim-kerja.anggota') }}"
+                        class="flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium transition-colors {{ request()->routeIs('master.tim-kerja.anggota*') ? 'bg-blue-600 text-white shadow-sm' : 'hover:bg-slate-800 hover:text-white text-slate-300' }}">
+                        <svg class="w-5 h-5 text-current" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z"></path>
+                        </svg>
+                        <span>Penentuan Tim Pegawai</span>
                     </a>
                 </nav>
             </div>

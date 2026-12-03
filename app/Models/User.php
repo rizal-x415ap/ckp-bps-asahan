@@ -77,6 +77,32 @@ class User extends Authenticatable
         return $this->pegawai?->tim_kerja;
     }
 
+    public function getTimKerjaListAttribute(): array
+    {
+        return $this->pegawai ? $this->pegawai->tim_kerja_list : [];
+    }
+
+    public function getTimKerjaDisplayAttribute(): string
+    {
+        return $this->pegawai ? $this->pegawai->tim_kerja_display : '-';
+    }
+
+    public function getLedTimKerjaDisplayAttribute(): string
+    {
+        $led = TimKerja::where('ketua_id', $this->id)
+            ->orderBy('urutan', 'asc')
+            ->orderBy('nama_tim', 'asc')
+            ->pluck('nama_tim')
+            ->filter()
+            ->values();
+
+        if ($led->isNotEmpty()) {
+            return $led->implode(', ');
+        }
+
+        return $this->tim_kerja_display;
+    }
+
     public function getJabatanAttribute(): ?string
     {
         return $this->pegawai?->jabatan;
@@ -184,14 +210,31 @@ class User extends Authenticatable
                 return false;
             }
 
-            $myTim = $this->tim_kerja;
-            $targetTim = $targetUser->tim_kerja;
-            $ledTeams = TimKerja::where('ketua_id', $this->id)->pluck('nama_tim')->filter()->all();
+            $ledTeams = TimKerja::where('ketua_id', $this->id)->get(['id', 'nama_tim']);
 
-            if (!empty($targetTim) && $targetTim !== '-') {
-                if ($targetTim === $myTim || in_array($targetTim, $ledTeams)) {
+            if ($ledTeams->isNotEmpty()) {
+                $ledIds = $ledTeams->pluck('id')->all();
+                $ledNames = $ledTeams->pluck('nama_tim')->filter()->all();
+
+                if ($targetUser->pegawai->timKerjas()->whereIn('tim_kerjas.id', $ledIds)->exists()) {
                     return true;
                 }
+
+                $targetTim = $targetUser->tim_kerja;
+                if (!empty($targetTim) && $targetTim !== '-' && in_array($targetTim, $ledNames)) {
+                    return true;
+                }
+
+                return false;
+            }
+
+            // Fallback jika Kasi belum ditunjuk sebagai ketua_id pada tabel tim_kerjas
+            $myTim = $this->tim_kerja;
+            if (!empty($myTim) && $myTim !== '-') {
+                if (in_array($myTim, $targetUser->tim_kerja_list) || $targetUser->tim_kerja === $myTim) {
+                    return true;
+                }
+                return false;
             }
 
             $myUnit = $this->unit_kerja_id;
@@ -218,33 +261,34 @@ class User extends Authenticatable
         }
 
         if ($penilai->isKasi()) {
-            $myTim = $penilai->tim_kerja;
-            $myUnit = $penilai->unit_kerja_id;
-            $ledTeams = TimKerja::where('ketua_id', $penilai->id)->pluck('nama_tim')->filter()->all();
+            $ledTeams = TimKerja::where('ketua_id', $penilai->id)->get(['id', 'nama_tim']);
 
             return $query->where('id', '!=', $penilai->id)
                 ->where('role', '!=', 'kepala')
-                ->where(function ($q) use ($myTim, $myUnit, $ledTeams) {
-                    $q->whereHas('pegawai', function ($pq) use ($myTim, $ledTeams, $myUnit) {
-                        $pq->where(function ($tpq) use ($myTim, $ledTeams, $myUnit) {
-                            $hasCondition = false;
-                            if (!empty($myTim) && $myTim !== '-') {
-                                $tpq->where('tim_kerja', $myTim);
-                                $hasCondition = true;
-                            }
-                            if (!empty($ledTeams)) {
-                                if ($hasCondition) {
-                                    $tpq->orWhereIn('tim_kerja', $ledTeams);
-                                } else {
-                                    $tpq->whereIn('tim_kerja', $ledTeams);
-                                    $hasCondition = true;
-                                }
-                            }
-                            if (!$hasCondition && !empty($myUnit)) {
-                                $tpq->where('unit_kerja_id', $myUnit);
+                ->whereHas('pegawai', function ($pq) use ($penilai, $ledTeams) {
+                    if ($ledTeams->isNotEmpty()) {
+                        $ledIds = $ledTeams->pluck('id')->all();
+                        $ledNames = $ledTeams->pluck('nama_tim')->filter()->all();
+                        $pq->where(function ($subQ) use ($ledIds, $ledNames) {
+                            $subQ->whereHas('timKerjas', fn($tq) => $tq->whereIn('tim_kerjas.id', $ledIds));
+                            if (!empty($ledNames)) {
+                                $subQ->orWhereIn('tim_kerja', $ledNames);
                             }
                         });
-                    });
+                    } else {
+                        $myTim = $penilai->tim_kerja;
+                        $myUnit = $penilai->unit_kerja_id;
+                        if (!empty($myTim) && $myTim !== '-') {
+                            $pq->where(function ($subQ) use ($myTim) {
+                                $subQ->whereHas('timKerjas', fn($tq) => $tq->where('nama_tim', $myTim))
+                                     ->orWhere('tim_kerja', $myTim);
+                            });
+                        } elseif (!empty($myUnit)) {
+                            $pq->where('unit_kerja_id', $myUnit);
+                        } else {
+                            $pq->whereRaw('1 = 0');
+                        }
+                    }
                 });
         }
 
