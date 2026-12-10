@@ -14,6 +14,8 @@ class SkpTahunan extends Model
     protected $fillable = [
         'user_id',
         'tahun',
+        'tim_kerja_id',
+        'created_by',
         'master_kegiatan_id',
         'kode_kegiatan',
         'kegiatan_tugas_jabatan',
@@ -45,6 +47,16 @@ class SkpTahunan extends Model
     public function user()
     {
         return $this->belongsTo(User::class, 'user_id');
+    }
+
+    public function timKerja()
+    {
+        return $this->belongsTo(TimKerja::class, 'tim_kerja_id');
+    }
+
+    public function creator()
+    {
+        return $this->belongsTo(User::class, 'created_by');
     }
 
     public function approver()

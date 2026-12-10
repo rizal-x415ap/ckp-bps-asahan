@@ -257,7 +257,7 @@ class PpkController extends Controller
             default => $nilaiSkp > 0 ? 'Buruk' : 'Belum Dinilai',
         };
 
-        $arrayTahun = range(2017, max(2030, (int)date('Y') + 1));
+        $arrayTahun = \App\Models\CkpTarget::getAvailableYears();
 
         return view('ppk.index', compact(
             'targetUser',

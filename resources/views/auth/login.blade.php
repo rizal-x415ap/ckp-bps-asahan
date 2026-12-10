@@ -166,11 +166,10 @@
                                 @change="onSelectDemo($event.target.value)" 
                                 class="w-full pl-3 pr-10 py-2.5 rounded-xl bg-slate-50 hover:bg-slate-100/80 border border-slate-300 text-slate-800 text-xs font-medium focus:outline-none focus:ring-2 focus:ring-blue-500 focus:bg-white cursor-pointer transition-all appearance-none">
                             <option value="">-- Pilih Role untuk Uji Coba --</option>
-                            <option value="admin|password">1. Administrator — Andry Sadel Hutabarat, SST</option>
+                            <option value="admin|password">1. Administrator</option>
                             <option value="kepala|password">2. Kepala BPS — Rahmat Gustiar, S.Si, M.Si</option>
-                            <option value="kasi|password">3. Kasubbag TU / Kasi — Royana Simanjuntak, S.E.</option>
-                            <option value="staf|password">4. Staf Seksi — Mariyanto, SST</option>
-                            <option value="ksk|password">5. Koordinator Statistik Kecamatan (KSK) — Masri Anshori, A.Md.</option>
+                            <option value="kasi|password">3. Ketua Tim — Royana Simanjuntak, S.E.</option>
+                            <option value="staf|password">4. Anggota Tim — Mariyanto, SST</option>
                         </select>
                         <div class="absolute inset-y-0 right-0 flex items-center pr-3 pointer-events-none text-slate-500">
                             <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path></svg>

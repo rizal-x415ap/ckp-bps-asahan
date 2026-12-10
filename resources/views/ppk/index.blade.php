@@ -296,7 +296,7 @@
         <div class="text-center">
             <p class="font-medium text-slate-700">Pejabat Penilai,</p>
             <div class="h-20"></div>
-            <p class="font-bold text-slate-900 underline">{{ auth()->user()->isStaf() ? 'Kepala Seksi / Kasubbag TU' : 'Kepala BPS Kabupaten Asahan' }}</p>
+            <p class="font-bold text-slate-900 underline">{{ auth()->user()->isStaf() ? 'Ketua Tim' : 'Kepala BPS Kabupaten Asahan' }}</p>
             <p class="text-slate-600">NIP. ........................................</p>
         </div>
         <div class="text-center">

@@ -18,9 +18,10 @@ class MasterKepatuhanController extends Controller
         $request->validate([
             'ket' => 'required|string|max:150',
             'satuan' => 'required|string|max:30',
+            'default_target' => 'required|integer|min:1|max:999',
         ]);
 
-        MasterKepatuhan::create($request->only('ket', 'satuan'));
+        MasterKepatuhan::create($request->only('ket', 'satuan', 'default_target'));
 
         return redirect()->route('master.kepatuhan.index')->with('success', 'Indikator kepatuhan berhasil ditambahkan.');
     }
@@ -30,9 +31,10 @@ class MasterKepatuhanController extends Controller
         $request->validate([
             'ket' => 'required|string|max:150',
             'satuan' => 'required|string|max:30',
+            'default_target' => 'required|integer|min:1|max:999',
         ]);
 
-        $kepatuhan->update($request->only('ket', 'satuan'));
+        $kepatuhan->update($request->only('ket', 'satuan', 'default_target'));
 
         return redirect()->route('master.kepatuhan.index')->with('success', 'Indikator kepatuhan berhasil diperbarui.');
     }

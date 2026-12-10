@@ -88,11 +88,11 @@ class DatabaseSeeder extends Seeder
 
         $this->command->info('4. Seeding Master Kepatuhan...');
         $kepatuhans = [
-            ['id' => 1, 'ket' => 'Tertib berpakaian', 'satuan' => 'Hari'],
-            ['id' => 2, 'ket' => 'Upacara/Apel', 'satuan' => 'Hari'],
-            ['id' => 3, 'ket' => 'Rapat', 'satuan' => 'Hari'],
-            ['id' => 4, 'ket' => 'Senam', 'satuan' => 'Hari'],
-            ['id' => 5, 'ket' => 'Jam kerja setelah handkey pagi', 'satuan' => 'Hari'],
+            ['id' => 1, 'ket' => 'Tertib berpakaian', 'satuan' => 'Hari', 'default_target' => 21],
+            ['id' => 2, 'ket' => 'Upacara/Apel', 'satuan' => 'Hari', 'default_target' => 2],
+            ['id' => 3, 'ket' => 'Rapat', 'satuan' => 'Hari', 'default_target' => 4],
+            ['id' => 4, 'ket' => 'Senam', 'satuan' => 'Hari', 'default_target' => 2],
+            ['id' => 5, 'ket' => 'Jam kerja setelah handkey pagi', 'satuan' => 'Hari', 'default_target' => 21],
         ];
 
         foreach ($kepatuhans as $k) {
@@ -120,7 +120,6 @@ class DatabaseSeeder extends Seeder
                     '1' => 'admin',
                     '2' => 'kepala',
                     '3' => 'kasi',
-                    '5' => 'ksk',
                     default => 'staf',
                 };
 
@@ -167,22 +166,10 @@ class DatabaseSeeder extends Seeder
             User::where('username', 'kepala')->update(['role' => 'kepala', 'password' => Hash::make('password')]);
             // 3. Kasi
             User::where('username', 'kasi')->update(['role' => 'kasi', 'password' => Hash::make('password')]);
-            // 4. Staf
+            // 4. Staf / Anggota Tim
             User::where('username', 'staf')->update(['role' => 'staf', 'password' => Hash::make('password')]);
-            // 5. KSK (Koordinator Statistik Kecamatan)
-            $kskUser = User::where('username', 'masrianshori-pppk')->orWhere('username', 'ksk')->first();
-            if ($kskUser) {
-                $kskUser->update([
-                    'username' => 'ksk',
-                    'role' => 'ksk',
-                    'jabatan' => 'Koordinator Statistik Kecamatan',
-                    'tim_kerja' => 'Koordinator Statistik Kecamatan',
-                    'id_unitkerja' => '7',
-                    'password' => Hash::make('password')
-                ]);
-            }
 
-            $this->command->info('   Berhasil mengimpor 34 pegawai dan menetapkan akun role admin, kepala, kasi, staf, ksk.');
+            $this->command->info('   Berhasil mengimpor 34 pegawai dan menetapkan akun role admin, kepala, kasi, staf.');
         } catch (\Exception $e) {
             $this->command->error('   Gagal membaca data dari ckp1207: ' . $e->getMessage());
         }
@@ -223,10 +210,9 @@ class DatabaseSeeder extends Seeder
         $staf = User::where('username', 'staf')->first();
         $kasi = User::where('username', 'kasi')->first();
         $kepala = User::where('username', 'kepala')->first();
-        $ksk = User::where('username', 'ksk')->first();
 
         // Seed sample kepatuhan for current month
-        foreach ([$staf, $kasi, $ksk] as $u) {
+        foreach ([$staf, $kasi] as $u) {
             if (!$u) continue;
             foreach (MasterKepatuhan::all() as $mk) {
                 CkpKepatuhan::updateOrCreate(
@@ -237,8 +223,8 @@ class DatabaseSeeder extends Seeder
                         'tahun' => $currentYear,
                     ],
                     [
-                        'target' => 20,
-                        'realisasi' => 20,
+                        'target' => $mk->default_target ?? 20,
+                        'realisasi' => $mk->default_target ?? 20,
                         'status' => '1',
                         'creator_id' => $kasi ? $kasi->id : $u->id,
                     ]

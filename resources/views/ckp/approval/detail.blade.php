@@ -17,11 +17,18 @@
             'realisasi_qty' => (float) ($t->realisasi?->realisasi_kuantitas ?? 0),
         ];
     }
+    $effectiveStatusTarget = $scopedStatusTarget ?? $penilaian->status_target;
+    $effectiveStatusRealisasi = $scopedStatusRealisasi ?? $penilaian->status_realisasi;
 @endphp
+
+<script>
+    window.__ckpApprovalBebanKerjaRules = @json($bebanKerjaRules ?? []);
+</script>
 
 <div class="space-y-6"
      x-data="{
          items: {{ json_encode($realisasiItemsInit) }},
+         bebanKerjaRules: window.__ckpApprovalBebanKerjaRules || [],
          rowPersen(id) {
              const it = this.items[id];
              if (!it || it.target_qty <= 0) return '100.0%';
@@ -50,11 +57,23 @@
                  return s + ak;
              }, 0);
          },
+         matchBebanKerjaRule() {
+             const ak = Math.max(0, Number(this.totalAkRealisasi()) || 0);
+             const rules = this.bebanKerjaRules || [];
+             for (const r of rules) {
+                 const minOk = (r.batas_bawah === null || r.batas_bawah === undefined) || (ak >= Number(r.batas_bawah));
+                 const maxOk = (r.batas_atas === null || r.batas_atas === undefined) || (ak < Number(r.batas_atas));
+                 if (minOk && maxOk) return r;
+             }
+             return rules.length > 0 ? rules[rules.length - 1] : { poin: 10, label: 'Default' };
+         },
          poinBebanKerja() {
-             const t = this.totalAkTarget();
-             if (t <= 0) return '0.00';
-             const p = Math.min(20, Math.max(0, (this.totalAkRealisasi() / t) * 20));
-             return p.toFixed(2);
+             const r = this.matchBebanKerjaRule();
+             return Number(r.poin || 0).toFixed(2);
+         },
+         intervalLabelBebanKerja() {
+             const r = this.matchBebanKerjaRule();
+             return r.label || '-';
          }
      }">
 
@@ -106,12 +125,12 @@
             </div>
 
             <div class="flex items-center gap-2">
-                @if($penilaian->status_target === 'disetujui')
+                @if($effectiveStatusTarget === 'disetujui')
                     <div class="flex items-center gap-2">
                         <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800">
-                            &check; Target Disetujui ({{ $penilaian->tgl_disetujui_target?->format('d/m/Y') }})
+                            &check; Target Disetujui {{ $penilaian->tgl_disetujui_target ? '(' . $penilaian->tgl_disetujui_target->format('d/m/Y') . ')' : '' }}
                         </span>
-                        @if($penilaian->status_realisasi !== 'disetujui')
+                        @if($effectiveStatusRealisasi !== 'disetujui')
                         <form action="{{ route('ckp.approval.batal-target', [$user->id, $bulan, $tahun]) }}" method="POST" onsubmit="return confirm('Batalkan persetujuan target agar pegawai dapat mengedit atau menambah kegiatan target lagi?')">
                             @csrf
                             <button type="submit" class="inline-flex items-center gap-1 px-3 py-1 rounded-lg border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-800 text-xs font-semibold shadow-sm transition-colors" title="Buka kunci target agar pegawai bisa menambah kegiatan baru">
@@ -149,7 +168,14 @@
                     @forelse($targets as $idx => $t)
                     <tr>
                         <td class="py-2.5 px-3 text-center text-slate-500 font-bold">{{ $idx + 1 }}</td>
-                        <td class="py-2.5 px-3.5 font-bold text-slate-800">{{ $t->uraian_kegiatan }}</td>
+                        <td class="py-2.5 px-3.5 font-bold text-slate-800">
+                            <span>{{ $t->uraian_kegiatan }}</span>
+                            @if($t->timKerja)
+                                <span class="inline-flex items-center ml-1.5 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200/80">
+                                    Tim: {{ $t->timKerja->singkatan ?: $t->timKerja->nama_tim }}
+                                </span>
+                            @endif
+                        </td>
                         <td class="py-2.5 px-3 text-center text-slate-600">{{ $t->satuan }}</td>
                         <td class="py-2.5 px-3 text-center font-bold text-slate-900">{{ number_format($t->target_kuantitas, 0) }}</td>
                         <td class="py-2.5 px-3 text-center font-bold text-blue-600">{{ number_format($t->angka_kredit, 4) }}</td>
@@ -172,15 +198,15 @@
                 <p class="text-xs text-slate-500">Ubah nilai realisasi jika diperlukan, berikan nilai kualitas (0 - 100), setujui atau tolak capaian kegiatan pegawai</p>
             </div>
             <div class="shrink-0">
-                @if($penilaian->status_realisasi === 'disetujui')
+                @if($effectiveStatusRealisasi === 'disetujui')
                     <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800">
-                        &check; Realisasi Disetujui ({{ $penilaian->tgl_disetujui_realisasi?->format('d/m/Y') }})
+                        &check; Realisasi Disetujui {{ $penilaian->tgl_disetujui_realisasi ? '(' . $penilaian->tgl_disetujui_realisasi->format('d/m/Y') . ')' : '' }}
                     </span>
-                @elseif($penilaian->status_realisasi === 'ditolak')
+                @elseif($effectiveStatusRealisasi === 'ditolak')
                     <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-red-100 text-red-800">
                         &times; Realisasi Ditolak / Revisi
                     </span>
-                @elseif($penilaian->status_realisasi === 'diajukan')
+                @elseif($effectiveStatusRealisasi === 'diajukan')
                     <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-amber-100 text-amber-800">
                         Menunggu Penilaian Atasan
                     </span>
@@ -192,7 +218,7 @@
             </div>
         </div>
 
-        @if($penilaian->status_realisasi === 'ditolak' && !empty($penilaian->catatan_atasan))
+        @if($effectiveStatusRealisasi === 'ditolak' && !empty($penilaian->catatan_atasan))
         <div class="p-3.5 rounded-xl bg-red-50 border border-red-200 text-red-800 text-xs flex items-start gap-2.5">
             <svg class="w-4 h-4 text-red-600 shrink-0 mt-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
             <div>
@@ -227,7 +253,14 @@
                         @foreach($targets as $idx => $t)
                         <tr>
                             <td class="py-2.5 px-3 text-center text-slate-500 font-bold">{{ $idx + 1 }}</td>
-                            <td class="py-2.5 px-3.5 font-bold text-slate-800">{{ $t->uraian_kegiatan }}</td>
+                            <td class="py-2.5 px-3.5 font-bold text-slate-800">
+                                <span>{{ $t->uraian_kegiatan }}</span>
+                                @if($t->timKerja)
+                                    <span class="inline-flex items-center ml-1.5 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200/80">
+                                        Tim: {{ $t->timKerja->singkatan ?: $t->timKerja->nama_tim }}
+                                    </span>
+                                @endif
+                            </td>
                             <td class="py-2.5 px-3 text-center text-slate-600">{{ $t->satuan }}</td>
                             <td class="py-2.5 px-3 text-center font-bold text-slate-700">{{ number_format($t->target_kuantitas, 0) }}</td>
                             <td class="py-2 px-2 text-center">
@@ -268,7 +301,7 @@
                                 </span>
                             </td>
                             <td class="py-2.5 px-3.5 text-xs text-slate-500 font-normal">
-                                Poin Beban Kerja: (<span x-text="totalAkRealisasi().toFixed(4)">{{ number_format($totalAkRealisasi, 4) }}</span> / <span x-text="totalAkTarget().toFixed(4)">{{ number_format($totalAkTarget, 4) }}</span>) &times; 20% = <strong class="text-emerald-700 font-bold" x-text="poinBebanKerja()">{{ number_format($bebanKerjaPoin, 2) }}</strong> / 20.00
+                                Poin Beban Kerja (<span x-text="intervalLabelBebanKerja()">{{ $bebanKerjaInfo['label'] ?? '-' }}</span> &bull; {{ $user->jabatanFungsional?->nama_jabatan ?? 'Default' }}): <strong class="text-emerald-700 font-bold" x-text="poinBebanKerja()">{{ number_format($bebanKerjaPoin, 2) }}</strong> / 20.00
                             </td>
                         </tr>
                     </tfoot>

@@ -4,6 +4,8 @@ namespace App\Http\Controllers;
 
 use App\Models\CkpTarget;
 use App\Models\FungsionalKonten;
+use App\Models\MasterKegiatan;
+use App\Models\UnitKerja;
 use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -39,10 +41,99 @@ class FungsionalController extends Controller
             $totalAkTahunan += ($akSatuan * $qty);
         }
 
-        $arrayTahun = range(2017, max(2030, (int)date('Y') + 1));
+        $arrayTahun = \App\Models\CkpTarget::getAvailableYears();
         $menuInfo = FungsionalKonten::where('slug', 'pak')->first();
 
         return view('fungsional.pak', compact('user', 'tahun', 'realisasis', 'totalAkTahunan', 'arrayTahun', 'menuInfo'));
+    }
+
+    /**
+     * Daftar Referensi Master Kegiatan (Pagination, Search & Filter lengkap untuk Staf & Kepala Tim)
+     */
+    public function daftarKegiatan(Request $request)
+    {
+        $user = Auth::user()->loadMissing('pegawai.jabatanFungsional');
+        $jenjangKode = $user->jabatanFungsional?->kode;
+
+        $search = trim((string) $request->input('search', ''));
+        $unitKerjaFilter = trim((string) $request->input('unit_kerja', ''));
+        $jenjangFilter = trim((string) $request->input('jenjang', ''));
+        $satuanFilter = trim((string) $request->input('satuan', ''));
+        $sort = (string) $request->input('sort', 'id_asc');
+        $perPage = (int) $request->input('per_page', 25);
+        if (!in_array($perPage, [15, 25, 50, 100], true)) {
+            $perPage = 25;
+        }
+
+        $jenjangMap = [
+            'A0101' => 'pelaksana_pemula',
+            'A0102' => 'pelaksana',
+            'A0103' => 'pelaksana_lanjutan',
+            'A0104' => 'penyelia',
+            'A0105' => 'pertama',
+            'A0106' => 'muda',
+            'A0107' => 'madya',
+            'A0108' => 'utama',
+        ];
+
+        $query = MasterKegiatan::query()
+            ->with('unitKerja')
+            ->searchKeyword($search);
+
+        if ($unitKerjaFilter !== '') {
+            $query->where('id_unitkerja', $unitKerjaFilter);
+        }
+
+        if ($satuanFilter !== '') {
+            $query->where('satuan', $satuanFilter);
+        }
+
+        $effectiveJenjangCol = null;
+        if ($jenjangFilter === 'sesuai_saya' && $jenjangKode && isset($jenjangMap[$jenjangKode])) {
+            $effectiveJenjangCol = $jenjangMap[$jenjangKode];
+        } elseif (in_array($jenjangFilter, array_values($jenjangMap), true)) {
+            $effectiveJenjangCol = $jenjangFilter;
+        }
+
+        if ($effectiveJenjangCol !== null) {
+            if ($effectiveJenjangCol === 'pelaksana') {
+                $query->whereRaw('CAST(pelaksana AS DECIMAL(8,4)) > 0');
+            } else {
+                $query->where($effectiveJenjangCol, '>', 0);
+            }
+        }
+
+        match ($sort) {
+            'nama_asc' => $query->orderBy('nama_kegiatan', 'asc'),
+            'nama_desc' => $query->orderBy('nama_kegiatan', 'desc'),
+            'ak_desc' => $query->orderBy('angka_kredit', 'desc')->orderBy('id', 'asc'),
+            'ak_asc' => $query->orderBy('angka_kredit', 'asc')->orderBy('id', 'asc'),
+            default => $query->orderBy('id', 'asc'),
+        };
+
+        $kegiatans = $query->paginate($perPage)->withQueryString();
+        $unitKerjas = UnitKerja::orderBy('kode')->get();
+        $satuans = MasterKegiatan::whereNotNull('satuan')
+            ->where('satuan', '!=', '')
+            ->distinct()
+            ->orderBy('satuan')
+            ->pluck('satuan');
+        $totalSemuaKegiatan = MasterKegiatan::count();
+
+        return view('fungsional.daftar_kegiatan', compact(
+            'user',
+            'jenjangKode',
+            'kegiatans',
+            'unitKerjas',
+            'satuans',
+            'search',
+            'unitKerjaFilter',
+            'jenjangFilter',
+            'satuanFilter',
+            'sort',
+            'perPage',
+            'totalSemuaKegiatan'
+        ));
     }
 
     /**

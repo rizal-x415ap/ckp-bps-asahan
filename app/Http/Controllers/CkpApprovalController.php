@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\CkpPenilaian;
 use App\Models\CkpRealisasi;
 use App\Models\CkpTarget;
+use App\Models\MasterBebanKerja;
 use App\Models\Pegawai;
 use App\Models\TimKerja;
 use App\Models\User;
@@ -69,9 +70,13 @@ class CkpApprovalController extends Controller
             ->get()
             ->keyBy('user_id');
 
-        // Count targets per user
-        $targetCounts = CkpTarget::where('bulan', $bulan)
-            ->where('tahun', $tahun)
+        // Count targets per user (untuk Ketua Tim, hanya hitung target dari Tim Kerja yang dipimpinnya)
+        $targetCountsQuery = CkpTarget::where('bulan', $bulan)
+            ->where('tahun', $tahun);
+        if ($currentUser->isKasi()) {
+            $targetCountsQuery->forLeaderTeams($currentUser);
+        }
+        $targetCounts = $targetCountsQuery
             ->selectRaw('user_id, count(*) as count, sum(angka_kredit) as total_ak')
             ->groupBy('user_id')
             ->get()
@@ -108,14 +113,21 @@ class CkpApprovalController extends Controller
         $bulan = (int) $bulan;
         $tahun = (int) $tahun;
 
+        CkpTarget::syncLeaderTargetsForUser($user->id, $bulan, $tahun);
+
         $user->loadMissing(['pegawai.timKerjas', 'pegawai.jabatanFungsional', 'pegawai.golongan']);
 
-        $targets = CkpTarget::where('user_id', $user->id)
+        $targetsQuery = CkpTarget::where('user_id', $user->id)
             ->where('bulan', $bulan)
             ->where('tahun', $tahun)
-            ->with(['masterKegiatan', 'realisasi'])
-            ->orderBy('id', 'asc')
-            ->get();
+            ->with(['timKerja', 'masterKegiatan', 'realisasi'])
+            ->orderBy('id', 'asc');
+
+        if ($currentUser->isKasi()) {
+            $targetsQuery->forLeaderTeams($currentUser);
+        }
+
+        $targets = $targetsQuery->get();
 
         $kepatuhans = \App\Models\CkpKepatuhan::where('user_id', $user->id)
             ->where('bulan', $bulan)
@@ -124,23 +136,7 @@ class CkpApprovalController extends Controller
             ->get();
 
         if ($kepatuhans->isEmpty()) {
-            $masterKepatuhans = \App\Models\MasterKepatuhan::all();
-            foreach ($masterKepatuhans as $mk) {
-                \App\Models\CkpKepatuhan::firstOrCreate(
-                    [
-                        'user_id' => $user->id,
-                        'bulan' => $bulan,
-                        'tahun' => $tahun,
-                        'master_kepatuhan_id' => $mk->id
-                    ],
-                    [
-                        'target' => 20,
-                        'realisasi' => 0,
-                        'status' => '0',
-                        'creator_id' => auth()->id()
-                    ]
-                );
-            }
+            \App\Models\CkpKepatuhan::ensureDefaultsForUser($user->id, (int) $bulan, (int) $tahun, auth()->id());
             $kepatuhans = \App\Models\CkpKepatuhan::where('user_id', $user->id)
                 ->where('bulan', $bulan)
                 ->where('tahun', $tahun)
@@ -161,9 +157,36 @@ class CkpApprovalController extends Controller
 
         $totalAkTarget = $targets->sum('angka_kredit');
         $totalAkRealisasi = $targets->sum(fn($t) => $t->realisasi?->angka_kredit_riil ?? 0);
-        $bebanKerjaPoin = $totalAkTarget > 0 
-            ? round(min(20.0, max(0.0, ($totalAkRealisasi / $totalAkTarget) * 20.0)), 2) 
-            : 0.0;
+        $bebanKerjaInfo = MasterBebanKerja::describeMatch((float) $totalAkRealisasi, $user->jabatan_fungsional_id);
+        $bebanKerjaPoin = $bebanKerjaInfo['poin'];
+        $bebanKerjaRules = MasterBebanKerja::getRulesForJs($user->jabatan_fungsional_id);
+
+        $scopedStatusTarget = $penilaian->status_target;
+        $scopedStatusRealisasi = $penilaian->status_realisasi;
+        if ($currentUser->isKasi()) {
+            if ($targets->isNotEmpty()) {
+                if ($targets->every(fn($t) => $t->status === 'disetujui')) {
+                    $scopedStatusTarget = 'disetujui';
+                } elseif ($targets->contains(fn($t) => $t->status === 'diajukan')) {
+                    $scopedStatusTarget = 'diajukan';
+                } else {
+                    $scopedStatusTarget = 'draft';
+                }
+
+                if ($targets->every(fn($t) => $t->realisasi && $t->realisasi->status === 'disetujui')) {
+                    $scopedStatusRealisasi = 'disetujui';
+                } elseif ($targets->contains(fn($t) => $t->realisasi && $t->realisasi->status === 'ditolak')) {
+                    $scopedStatusRealisasi = 'ditolak';
+                } elseif ($targets->contains(fn($t) => $t->realisasi && $t->realisasi->status === 'diajukan')) {
+                    $scopedStatusRealisasi = 'diajukan';
+                } else {
+                    $scopedStatusRealisasi = 'draft';
+                }
+            } else {
+                $scopedStatusTarget = 'draft';
+                $scopedStatusRealisasi = 'draft';
+            }
+        }
 
         return view('ckp.approval.detail', compact(
             'user',
@@ -175,7 +198,11 @@ class CkpApprovalController extends Controller
             'bulanNames',
             'totalAkTarget',
             'totalAkRealisasi',
-            'bebanKerjaPoin'
+            'bebanKerjaPoin',
+            'bebanKerjaInfo',
+            'bebanKerjaRules',
+            'scopedStatusTarget',
+            'scopedStatusRealisasi'
         ));
     }
 
@@ -192,19 +219,23 @@ class CkpApprovalController extends Controller
         $bulan = (int) $bulan;
         $tahun = (int) $tahun;
 
-        CkpTarget::where('user_id', $user->id)
+        $targetsQuery = CkpTarget::where('user_id', $user->id)
             ->where('bulan', $bulan)
-            ->where('tahun', $tahun)
-            ->update(['status' => 'disetujui']);
+            ->where('tahun', $tahun);
+        if ($currentUser->isKasi()) {
+            $targetsQuery->forLeaderTeams($currentUser);
+        }
+        $scopedTargetIds = $targetsQuery->pluck('id');
 
-        CkpPenilaian::updateOrCreate(
-            ['user_id' => $user->id, 'bulan' => $bulan, 'tahun' => $tahun],
-            [
-                'penilai_id' => auth()->id(),
-                'status_target' => 'disetujui',
-                'tgl_disetujui_target' => now(),
-            ]
-        );
+        if ($currentUser->isKasi() && $scopedTargetIds->isEmpty()) {
+            abort(403, 'Tidak ada target kegiatan dari Tim Kerja yang Anda pimpin untuk disetujui.');
+        }
+
+        if ($scopedTargetIds->isNotEmpty()) {
+            CkpTarget::whereIn('id', $scopedTargetIds)->update(['status' => 'disetujui']);
+        }
+
+        CkpTarget::syncPenilaianTargetStatus((int) $user->id, $bulan, $tahun, auth()->id());
 
         return redirect()->route('ckp.approval.detail', [$user->id, $bulan, $tahun])
             ->with('success', 'Target CKP-T untuk ' . $user->name . ' berhasil disetujui.');
@@ -223,26 +254,28 @@ class CkpApprovalController extends Controller
         $bulan = (int) $bulan;
         $tahun = (int) $tahun;
 
-        $penilaian = CkpPenilaian::where('user_id', $user->id)
+        $targetsQuery = CkpTarget::where('user_id', $user->id)
             ->where('bulan', $bulan)
             ->where('tahun', $tahun)
-            ->first();
+            ->with('realisasi');
+        if ($currentUser->isKasi()) {
+            $targetsQuery->forLeaderTeams($currentUser);
+        }
+        $scopedTargets = $targetsQuery->get();
 
-        if ($penilaian && $penilaian->status_realisasi === 'disetujui') {
-            return back()->with('error', 'Target tidak dapat dibatalkan karena realisasi CKP-R sudah dinilai dan disetujui.');
+        if ($currentUser->isKasi() && $scopedTargets->isEmpty()) {
+            abort(403, 'Tidak ada target kegiatan dari Tim Kerja yang Anda pimpin untuk dibuka kuncinya.');
         }
 
-        CkpTarget::where('user_id', $user->id)
-            ->where('bulan', $bulan)
-            ->where('tahun', $tahun)
-            ->update(['status' => 'draft']);
-
-        if ($penilaian) {
-            $penilaian->update([
-                'status_target' => 'draft',
-                'tgl_disetujui_target' => null,
-            ]);
+        if ($scopedTargets->contains(fn($t) => $t->realisasi && $t->realisasi->status === 'disetujui')) {
+            return back()->with('error', 'Target tidak dapat dibatalkan karena realisasi CKP-R untuk tim Anda sudah dinilai dan disetujui.');
         }
+
+        if ($scopedTargets->isNotEmpty()) {
+            CkpTarget::whereIn('id', $scopedTargets->pluck('id'))->update(['status' => 'draft']);
+        }
+
+        CkpTarget::syncPenilaianTargetStatus((int) $user->id, $bulan, $tahun);
 
         return redirect()->route('ckp.approval.detail', [$user->id, $bulan, $tahun])
             ->with('success', 'Persetujuan target berhasil dibatalkan. Target pegawai kini berstatus Draft dan dapat diubah/ditambah kembali.');
@@ -261,22 +294,23 @@ class CkpApprovalController extends Controller
         $bulan = (int) $bulan;
         $tahun = (int) $tahun;
 
-        $targets = CkpTarget::where('user_id', $user->id)
+        $targetsQuery = CkpTarget::where('user_id', $user->id)
             ->where('bulan', $bulan)
             ->where('tahun', $tahun)
             ->with(['masterKegiatan', 'realisasi'])
-            ->orderBy('id', 'asc')
-            ->get();
+            ->orderBy('id', 'asc');
+        if ($currentUser->isKasi()) {
+            $targetsQuery->forLeaderTeams($currentUser);
+        }
+        $targets = $targetsQuery->get();
+
+        if ($currentUser->isKasi() && $targets->isEmpty()) {
+            abort(403, 'Tidak ada kegiatan dari Tim Kerja yang Anda pimpin untuk dinilai pada bulan ini.');
+        }
 
         $realisasiInputs = $request->input('realisasi', []);
         $kualitasScores = $request->input('kualitas', []);
         $catatan = $request->input('catatan_atasan');
-
-        $totalKualitas = 0.0;
-        $count = 0;
-        $persenKuantitasList = [];
-        $totalAkTarget = 0.0;
-        $totalAkRiil = 0.0;
 
         foreach ($targets as $t) {
             $tQty = (float) $t->target_kuantitas;
@@ -311,55 +345,10 @@ class CkpApprovalController extends Controller
                     'catatan_penilai' => $catatan,
                 ]
             );
-
-            $totalKualitas += $kualitas;
-            $count++;
-
-            if ($tQty > 0) {
-                $persenKuantitasList[] = min(100.0, ($rQty / $tQty) * 100);
-            }
-            $totalAkTarget += $akTarget;
-            $totalAkRiil += $akRiil;
         }
 
-        $rataKualitas = $count > 0 ? round($totalKualitas / $count, 2) : 100.00;
-        $rataKuantitas = count($persenKuantitasList) > 0 ? (array_sum($persenKuantitasList) / count($persenKuantitasList)) : 100.00;
-
-        // Poin Beban Kerja Proporsional (Maksimal 20 Poin): (Total AK Realisasi / Total AK Target) * 20
-        $bebanKerja = $totalAkTarget > 0 
-            ? round(min(20.0, max(0.0, ($totalAkRiil / $totalAkTarget) * 20.0)), 2) 
-            : 0.0;
-
-        // Poin Kepatuhan Resmi BPS (Maksimal 10 Poin)
-        $kepatuhans = \App\Models\CkpKepatuhan::where('user_id', $user->id)
-            ->where('bulan', $bulan)
-            ->where('tahun', $tahun)
-            ->get();
-        $kepatuhanRasioList = [];
-        foreach ($kepatuhans as $k) {
-            if ($k->target > 0) {
-                $kepatuhanRasioList[] = ($k->realisasi / $k->target);
-            }
-        }
-        $avgKepatuhanRasio = count($kepatuhanRasioList) > 0 ? (array_sum($kepatuhanRasioList) / count($kepatuhanRasioList)) : 1.0;
-        $kepatuhanPoin = round($avgKepatuhanRasio * 10, 2);
-
-        // Nilai Akhir CKP Resmi BPS: 35% Kuantitas + 35% Kualitas + Beban Kerja (20%) + Kepatuhan (10%)
-        $capaianKinerja = round((0.35 * $rataKuantitas) + (0.35 * $rataKualitas) + $bebanKerja + $kepatuhanPoin, 2);
-
-        CkpPenilaian::updateOrCreate(
-            ['user_id' => $user->id, 'bulan' => $bulan, 'tahun' => $tahun],
-            [
-                'penilai_id' => auth()->id(),
-                'rata_kualitas' => $rataKualitas,
-                'capaian_kinerja' => $capaianKinerja,
-                'capaian_kepatuhan' => round($avgKepatuhanRasio * 100, 2),
-                'total_angka_kredit' => $totalAkRiil,
-                'status_realisasi' => 'disetujui',
-                'tgl_disetujui_realisasi' => now(),
-                'catatan_atasan' => $catatan,
-            ]
-        );
+        $penilaian = CkpTarget::syncPenilaianRealisasiSummary($user, $bulan, $tahun, auth()->id(), $catatan, false);
+        $capaianKinerja = $penilaian->capaian_kinerja;
 
         // Pastikan status indikator kepatuhan pegawai bulan ini juga menjadi disetujui ('1')
         \App\Models\CkpKepatuhan::where('user_id', $user->id)
@@ -369,6 +358,9 @@ class CkpApprovalController extends Controller
                 'status' => '1',
                 'creator_id' => auth()->id(),
             ]);
+
+        // Sinkronkan ulang target Kepala Tim yang menautkan pegawai ini
+        CkpTarget::syncLeadersLinkedToUser($user->id, $bulan, $tahun);
 
         return redirect()->route('ckp.approval.detail', [$user->id, $bulan, $tahun])
             ->with('success', 'Realisasi CKP-R untuk ' . $user->name . ' berhasil dinilai dan disetujui dengan Nilai Kinerja: ' . $capaianKinerja);
@@ -395,25 +387,29 @@ class CkpApprovalController extends Controller
             $catatan = 'Realisasi CKP-R dikembalikan oleh atasan untuk diperbaiki.';
         }
 
-        CkpRealisasi::where('user_id', $user->id)
+        $targetsQuery = CkpTarget::where('user_id', $user->id)
             ->where('bulan', $bulan)
-            ->where('tahun', $tahun)
-            ->update([
-                'status' => 'ditolak',
-                'catatan_penilai' => $catatan,
-            ]);
+            ->where('tahun', $tahun);
+        if ($currentUser->isKasi()) {
+            $targetsQuery->forLeaderTeams($currentUser);
+        }
+        $scopedTargetIds = $targetsQuery->pluck('id');
 
-        CkpPenilaian::updateOrCreate(
-            ['user_id' => $user->id, 'bulan' => $bulan, 'tahun' => $tahun],
-            [
-                'penilai_id' => auth()->id(),
-                'rata_kualitas' => 0.00,
-                'capaian_kinerja' => 0.00,
-                'status_realisasi' => 'ditolak',
-                'tgl_disetujui_realisasi' => null,
-                'catatan_atasan' => $catatan,
-            ]
-        );
+        if ($currentUser->isKasi() && $scopedTargetIds->isEmpty()) {
+            abort(403, 'Tidak ada kegiatan dari Tim Kerja yang Anda pimpin untuk ditolak.');
+        }
+
+        if ($scopedTargetIds->isNotEmpty()) {
+            CkpRealisasi::whereIn('ckp_target_id', $scopedTargetIds)
+                ->update([
+                    'status' => 'ditolak',
+                    'catatan_penilai' => $catatan,
+                ]);
+        }
+
+        CkpTarget::syncPenilaianRealisasiSummary($user, $bulan, $tahun, auth()->id(), $catatan, false);
+
+        CkpTarget::syncLeadersLinkedToUser($user->id, $bulan, $tahun);
 
         return redirect()->route('ckp.approval.detail', [$user->id, $bulan, $tahun])
             ->with('warning', 'Realisasi CKP-R untuk ' . $user->name . ' telah ditolak dan dikembalikan untuk diperbaiki.');

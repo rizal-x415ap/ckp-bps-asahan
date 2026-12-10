@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\MasterKegiatan;
 use App\Models\UnitKerja;
+use App\Models\User;
 use Illuminate\Http\Request;
 
 class MasterKegiatanController extends Controller
@@ -13,16 +14,7 @@ class MasterKegiatanController extends Controller
         $search = trim($request->input('search', ''));
         $unitKerjaFilter = $request->input('unit_kerja', '');
 
-        $query = MasterKegiatan::query();
-
-        if (!empty($search)) {
-            $query->where(function ($q) use ($search) {
-                $q->where('nama_kegiatan', 'like', "%{$search}%")
-                  ->orWhere('kode_kegiatan', 'like', "%{$search}%")
-                  ->orWhere('satuan', 'like', "%{$search}%")
-                  ->orWhere('bukti_fisik', 'like', "%{$search}%");
-            });
-        }
+        $query = MasterKegiatan::query()->searchKeyword($search);
 
         if (!empty($unitKerjaFilter)) {
             $query->where('id_unitkerja', $unitKerjaFilter);
@@ -32,6 +24,39 @@ class MasterKegiatanController extends Controller
         $unitKerjas = UnitKerja::all();
 
         return view('master.kegiatan', compact('kegiatans', 'search', 'unitKerjaFilter', 'unitKerjas'));
+    }
+
+    /**
+     * Endpoint pencarian ringan (AJAX) Master Kegiatan untuk form CKP-T & SKP.
+     */
+    public function search(Request $request)
+    {
+        $user = auth()->user();
+        $keyword = trim((string) $request->input('q', ''));
+        $tahun = (int) $request->input('tahun', date('Y'));
+        $context = $request->input('context', 'ckp') === 'skp' ? 'skp' : 'ckp';
+        $limit = max(1, min((int) $request->input('limit', 30), 50));
+
+        $targetUser = $user;
+        $requestedUserId = $request->input('user_id');
+        if ($requestedUserId && (int) $requestedUserId !== (int) $user->id) {
+            if ($user->isAdmin() || $user->isKepala()) {
+                $targetUser = User::find($requestedUserId) ?? $user;
+            } elseif ($user->isKasi()) {
+                $candidate = User::find($requestedUserId);
+                if ($candidate && $user->canApproveOrEvaluate($candidate)) {
+                    $targetUser = $candidate;
+                }
+            }
+        }
+
+        $items = MasterKegiatan::searchForPicker($keyword, $targetUser, $tahun, $context, $limit);
+
+        return response()->json([
+            'items' => $items,
+            'count' => $items->count(),
+            'total_master' => MasterKegiatan::count(),
+        ]);
     }
 
     public function store(Request $request)

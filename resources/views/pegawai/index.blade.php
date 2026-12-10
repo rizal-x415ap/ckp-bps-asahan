@@ -13,7 +13,8 @@
         this.editData = { 
             ...p, 
             name: p.nama || p.name,
-            tim_kerja_ids: Array.isArray(p.tim_kerjas) ? p.tim_kerjas.map(t => Number(t.id)) : []
+            tim_kerja_ids: Array.isArray(p.tim_kerjas) ? p.tim_kerjas.map(t => Number(t.id)) : [],
+            can_assess_kepatuhan: Boolean(p.user && p.user.can_assess_kepatuhan)
         };
         this.editModalOpen = true;
     },
@@ -23,6 +24,7 @@
             name: p.nama || p.name,
             username: p.user ? p.user.username : (p.username || ''), 
             role: p.user ? p.user.role : (p.role || 'staf'), 
+            can_assess_kepatuhan: Boolean(p.user && p.user.can_assess_kepatuhan),
             password: '' 
         };
         this.akunModalOpen = true;
@@ -124,6 +126,11 @@
                         <td class="py-3 px-3.5">
                             <span class="font-bold text-slate-900 block">{{ $p->nama_lengkap }}</span>
                             <span class="text-[10px] text-slate-400 font-mono">User: {{ $p->user?->username ?? '-' }} &bull; {{ $p->user?->role_label ?? '-' }}</span>
+                            @if($p->user?->can_assess_kepatuhan)
+                                <span class="inline-flex items-center gap-1 mt-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">
+                                    Penilai Kepatuhan
+                                </span>
+                            @endif
                         </td>
 
                         <!-- 4. Email -->
@@ -189,6 +196,17 @@
                                         class="px-2 py-1 rounded bg-amber-50 hover:bg-amber-100 text-amber-700 font-semibold text-[11px] transition-colors">
                                     Akun
                                 </button>
+
+                                @if((auth()->user()->isAdmin() || auth()->user()->isKepala()) && $p->user)
+                                <form action="{{ route('pegawai.toggle-kepatuhan', $p->id) }}" method="POST" class="inline">
+                                    @csrf
+                                    <button type="submit"
+                                            title="{{ $p->user->can_assess_kepatuhan ? 'Cabut akses Penilai Kepatuhan seluruh pegawai' : 'Beri akses Penilai Kepatuhan seluruh pegawai' }}"
+                                            class="px-2 py-1 rounded font-semibold text-[11px] transition-colors border {{ $p->user->can_assess_kepatuhan ? 'bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border-emerald-200' : 'bg-slate-50 hover:bg-slate-100 text-slate-600 border-slate-200' }}">
+                                        {{ $p->user->can_assess_kepatuhan ? '✓ Kepatuhan' : '+ Kepatuhan' }}
+                                    </button>
+                                </form>
+                                @endif
 
                                 @if(auth()->user()->isAdmin() && auth()->id() !== $p->user_id)
                                 <form action="{{ route('pegawai.destroy', $p->id) }}" method="POST" class="inline" onsubmit="return confirm('Apakah Anda yakin ingin menghapus data pegawai {{ $p->nama }}?')">
@@ -330,12 +348,23 @@
                         <div>
                             <label class="block text-xs font-semibold text-slate-700 mb-1">Hak Akses (Role)</label>
                             <select name="role" required class="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs focus:ring-2 focus:ring-blue-500 focus:bg-white">
-                                <option value="staf">Staf / Fungsional</option>
-                                <option value="kasi">Kasi / Kasubbag</option>
+                                <option value="staf">Anggota Tim</option>
+                                <option value="kasi">Ketua Tim</option>
                                 <option value="kepala">Kepala BPS</option>
                                 <option value="admin">Administrator</option>
                             </select>
                         </div>
+                    </div>
+
+                    <div class="p-3 rounded-xl bg-emerald-50/60 border border-emerald-200">
+                        <label class="flex items-start gap-2.5 cursor-pointer text-xs">
+                            <input type="hidden" name="can_assess_kepatuhan" value="0">
+                            <input type="checkbox" name="can_assess_kepatuhan" value="1" class="mt-0.5 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500">
+                            <span>
+                                <strong class="block text-slate-800">Beri Akses Penilai Kepatuhan Seluruh Pegawai</strong>
+                                <span class="text-[11px] text-slate-500">Pengguna dapat membuka menu Kepatuhan dan menilai seluruh pegawai (termasuk Kepala BPS dan dirinya sendiri).</span>
+                            </span>
+                        </label>
                     </div>
 
                     <div class="flex items-center justify-end gap-2 pt-4 border-t border-slate-100">
@@ -442,6 +471,17 @@
                         </div>
                     </div>
 
+                    <div class="p-3 rounded-xl bg-emerald-50/60 border border-emerald-200">
+                        <label class="flex items-start gap-2.5 cursor-pointer text-xs">
+                            <input type="hidden" name="can_assess_kepatuhan" value="0">
+                            <input type="checkbox" name="can_assess_kepatuhan" value="1" x-model="editData.can_assess_kepatuhan" class="mt-0.5 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500">
+                            <span>
+                                <strong class="block text-slate-800">Akses Penilai Kepatuhan Seluruh Pegawai</strong>
+                                <span class="text-[11px] text-slate-500">Pengguna dapat membuka menu Kepatuhan dan menilai seluruh pegawai (termasuk Kepala BPS dan dirinya sendiri).</span>
+                            </span>
+                        </label>
+                    </div>
+
                     <div class="flex items-center justify-end gap-2 pt-4 border-t border-slate-100">
                         <button type="button" @click="editModalOpen = false" class="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold">Batal</button>
                         <button type="submit" class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold">Simpan Perubahan</button>
@@ -477,8 +517,8 @@
                     <div>
                         <label class="block text-xs font-semibold text-slate-700 mb-1">Hak Akses (Role)</label>
                         <select name="role" x-model="editData.role" required class="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs focus:ring-2 focus:ring-blue-500 focus:bg-white">
-                            <option value="staf">Staf / Fungsional</option>
-                            <option value="kasi">Kasi / Kasubbag</option>
+                            <option value="staf">Anggota Tim</option>
+                            <option value="kasi">Ketua Tim</option>
                             <option value="kepala">Kepala BPS</option>
                             <option value="admin">Administrator</option>
                         </select>
@@ -487,6 +527,17 @@
                     <div>
                         <label class="block text-xs font-semibold text-slate-700 mb-1">Ganti Password (Kosongkan jika tidak diganti)</label>
                         <input type="password" name="password" x-model="editData.password" placeholder="••••••••" class="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs focus:ring-2 focus:ring-blue-500 focus:bg-white">
+                    </div>
+
+                    <div class="p-3 rounded-xl bg-emerald-50/60 border border-emerald-200">
+                        <label class="flex items-start gap-2.5 cursor-pointer text-xs">
+                            <input type="hidden" name="can_assess_kepatuhan" value="0">
+                            <input type="checkbox" name="can_assess_kepatuhan" value="1" x-model="editData.can_assess_kepatuhan" class="mt-0.5 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500">
+                            <span>
+                                <strong class="block text-slate-800">Akses Penilai Kepatuhan Seluruh Pegawai</strong>
+                                <span class="text-[11px] text-slate-500">Pengguna dapat menilai kepatuhan seluruh pegawai.</span>
+                            </span>
+                        </label>
                     </div>
 
                     <div class="flex items-center justify-end gap-2 pt-4 border-t border-slate-100">

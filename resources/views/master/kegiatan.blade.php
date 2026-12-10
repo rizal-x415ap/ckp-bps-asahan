@@ -15,14 +15,12 @@
         satuan: '',
         bukti_fisik: '',
         angka_kredit: 0,
-        pelaksana_pemula: 0,
         pelaksana: 0,
         pelaksana_lanjutan: 0,
         penyelia: 0,
         pertama: 0,
         muda: 0,
         madya: 0,
-        utama: 0,
         id_unitkerja: '1'
     },
     openEdit(keg) {
@@ -215,11 +213,7 @@
                             <span class="text-[11px] text-slate-400">Opsional</span>
                         </div>
                         
-                        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-                            <div>
-                                <label class="block text-[11px] font-medium text-slate-600 mb-0.5">Pelaksana Pemula</label>
-                                <input type="number" step="0.0001" min="0" name="pelaksana_pemula" value="0.0000" class="w-full px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 text-xs font-mono">
-                            </div>
+                        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                             <div>
                                 <label class="block text-[11px] font-medium text-slate-600 mb-0.5">Pelaksana / Terampil</label>
                                 <input type="number" step="0.0001" min="0" name="pelaksana" value="0.0000" class="w-full px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 text-xs font-mono">
@@ -234,7 +228,7 @@
                             </div>
                         </div>
 
-                        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-2 border-t border-slate-200/60">
+                        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-2 border-t border-slate-200/60">
                             <div>
                                 <label class="block text-[11px] font-medium text-slate-600 mb-0.5">Ahli Pertama</label>
                                 <input type="number" step="0.0001" min="0" name="pertama" value="0.0000" class="w-full px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 text-xs font-mono">
@@ -246,10 +240,6 @@
                             <div>
                                 <label class="block text-[11px] font-medium text-slate-600 mb-0.5">Ahli Madya</label>
                                 <input type="number" step="0.0001" min="0" name="madya" value="0.0000" class="w-full px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 text-xs font-mono">
-                            </div>
-                            <div>
-                                <label class="block text-[11px] font-medium text-slate-600 mb-0.5">Ahli Utama</label>
-                                <input type="number" step="0.0001" min="0" name="utama" value="0.0000" class="w-full px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 text-xs font-mono">
                             </div>
                         </div>
                     </div>
@@ -323,11 +313,7 @@
                     <div class="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
                         <span class="text-xs font-bold text-slate-800 block">Rincian Angka Kredit (AK) Jenjang Jabatan</span>
                         
-                        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-                            <div>
-                                <label class="block text-[11px] font-medium text-slate-600 mb-0.5">Pelaksana Pemula</label>
-                                <input type="number" step="0.0001" min="0" name="pelaksana_pemula" x-model="editData.pelaksana_pemula" class="w-full px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 text-xs font-mono">
-                            </div>
+                        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                             <div>
                                 <label class="block text-[11px] font-medium text-slate-600 mb-0.5">Pelaksana / Terampil</label>
                                 <input type="number" step="0.0001" min="0" name="pelaksana" x-model="editData.pelaksana" class="w-full px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 text-xs font-mono">
@@ -342,7 +328,7 @@
                             </div>
                         </div>
 
-                        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-2 border-t border-slate-200/60">
+                        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-2 border-t border-slate-200/60">
                             <div>
                                 <label class="block text-[11px] font-medium text-slate-600 mb-0.5">Ahli Pertama</label>
                                 <input type="number" step="0.0001" min="0" name="pertama" x-model="editData.pertama" class="w-full px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 text-xs font-mono">
@@ -354,10 +340,6 @@
                             <div>
                                 <label class="block text-[11px] font-medium text-slate-600 mb-0.5">Ahli Madya</label>
                                 <input type="number" step="0.0001" min="0" name="madya" x-model="editData.madya" class="w-full px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 text-xs font-mono">
-                            </div>
-                            <div>
-                                <label class="block text-[11px] font-medium text-slate-600 mb-0.5">Ahli Utama</label>
-                                <input type="number" step="0.0001" min="0" name="utama" x-model="editData.utama" class="w-full px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 text-xs font-mono">
                             </div>
                         </div>
                     </div>

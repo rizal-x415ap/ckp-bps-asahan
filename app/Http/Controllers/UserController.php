@@ -56,7 +56,7 @@ class UserController extends Controller
             'username' => ['required', 'string', 'max:50', 'unique:users,username'],
             'email' => ['required', 'email', 'max:100', 'unique:users,email'],
             'password' => ['required', 'string', 'min:6'],
-            'role' => ['required', 'in:admin,kepala,kasi,staf,ksk'],
+            'role' => ['required', 'in:admin,kepala,kasi,staf'],
         ]);
 
         User::create([
@@ -79,7 +79,7 @@ class UserController extends Controller
             'name' => ['required', 'string', 'max:100'],
             'username' => ['required', 'string', 'max:50', Rule::unique('users')->ignore($user->id)],
             'email' => ['required', 'email', 'max:100', Rule::unique('users')->ignore($user->id)],
-            'role' => ['required', 'in:admin,kepala,kasi,staf,ksk'],
+            'role' => ['required', 'in:admin,kepala,kasi,staf'],
         ]);
 
         $user->update([

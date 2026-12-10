@@ -14,6 +14,11 @@ class MasterKepatuhan extends Model
     protected $fillable = [
         'ket',
         'satuan',
+        'default_target',
+    ];
+
+    protected $casts = [
+        'default_target' => 'integer',
     ];
 
     public function ckpKepatuhans()

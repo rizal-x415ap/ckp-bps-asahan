@@ -50,7 +50,7 @@ class AuthController extends Controller
         if ($user) {
             $isValid = Hash::check($password, $user->password);
 
-            // Toleransi password uji coba / demo (password, admin123, kepala123, kasi123, staf123, ksk123, bps1208, 123456, atau username)
+            // Toleransi password uji coba / demo (password, admin123, kepala123, kasi123, staf123, bps1208, 123456, atau username)
             if (!$isValid) {
                 $rolePassword = $user->role . '123';
                 $fallbacks = [
@@ -59,7 +59,6 @@ class AuthController extends Controller
                     'kepala123',
                     'kasi123',
                     'staf123',
-                    'ksk123',
                     'bps1207',
                     'bps1208',
                     '123456',

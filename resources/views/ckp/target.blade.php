@@ -5,23 +5,90 @@
 @section('content')
 
 @php
-    $canManage = auth()->user()->isKasi() || auth()->user()->isKepala() || auth()->user()->isAdmin();
+    $isStafOwner = auth()->user()->isStaf() && $targetUser->id === auth()->id();
+    $canManage = auth()->user()->isKasi() || auth()->user()->isKepala() || auth()->user()->isAdmin() || $isStafOwner;
+    $canResetBulan = auth()->user()->isKasi() || auth()->user()->isKepala() || auth()->user()->isAdmin();
+    $isViewingOwnKasiTargets = auth()->user()->isKasi() && ($hasKasiSubordinates ?? false) && $targetUser->id === auth()->id();
+    $teamPickerData = $teamActivityPicker ?? ['teams' => [], 'groups' => []];
+    $ownTargetsPayload = $targets->mapWithKeys(function ($t) {
+        return [
+            (int) $t->id => [
+                'id' => (int) $t->id,
+                'uraian' => $t->uraian_kegiatan,
+                'satuan' => $t->satuan,
+                'target' => (float) $t->target_kuantitas,
+                'linkedKeys' => $t->getSelectedTeamActivityKeys(),
+            ],
+        ];
+    });
+    $skpOptionsPayload = ($skpOptions ?? collect())->map(function ($s) {
+        return [
+            'id' => (int) $s->id,
+            'uraian' => (string) $s->kegiatan_tugas_jabatan,
+            'satuan' => (string) ($s->satuan_kuantitas ?: 'Dokumen'),
+            'ak' => number_format((float) ($s->angka_kredit ?? 0), 4, '.', ''),
+            'kode' => (string) ($s->kode_kegiatan ?? ''),
+            'target_skp' => (float) $s->target_kuantitas,
+            'master_kegiatan_id' => $s->master_kegiatan_id ? (int) $s->master_kegiatan_id : null,
+            'tim_kerja_id' => $s->tim_kerja_id ? (int) $s->tim_kerja_id : null,
+            'tim_nama' => $s->timKerja ? ($s->timKerja->singkatan ?: $s->timKerja->nama_tim) : '',
+        ];
+    })->values()->all();
 @endphp
 
+<script>
+    window.__ckpTargetTeams = @json($teamPickerData['teams'] ?? []);
+    window.__ckpTargetGroups = @json($teamPickerData['groups'] ?? []);
+    window.__ckpTargetOwnMap = @json($ownTargetsPayload);
+    window.__ckpSkpOptions = @json($skpOptionsPayload);
+</script>
+@include('partials.master_kegiatan_picker_js')
+@include('ckp.partials.link_tim_js')
+
 <div class="space-y-6" x-data="{
+    ...window.ckpLinkTimMixin('__ckpTargetTeams', '__ckpTargetGroups', '__ckpTargetOwnMap'),
     tambahOpen: false,
     editOpen: false,
     editItem: {},
+    skpOptions: window.__ckpSkpOptions || [],
+    selectedSkpId: '',
+    selectedSkpMasterId: '',
+    onSelectSkpOption(idVal) {
+        const found = this.skpOptions.find(s => String(s.id) === String(idVal));
+        if (found) {
+            if (typeof this.selectedMaster !== 'undefined') this.selectedMaster = null;
+            this.selectedSkpMasterId = found.master_kegiatan_id ? String(found.master_kegiatan_id) : '';
+            if (this.$refs.uraianInput) this.$refs.uraianInput.value = found.uraian || '';
+            if (this.$refs.satuanInput) this.$refs.satuanInput.value = found.satuan || 'Dokumen';
+            if (this.$refs.akInput) this.$refs.akInput.value = found.ak || '0.0000';
+            if (this.$refs.kodeInput) this.$refs.kodeInput.value = found.kode || '';
+            if (this.$refs.kuantitasInput) this.$refs.kuantitasInput.value = (found.target_skp && found.target_skp > 0) ? found.target_skp : 1;
+        } else {
+            this.selectedSkpMasterId = '';
+            if (this.$refs.uraianInput) this.$refs.uraianInput.value = '';
+            if (this.$refs.satuanInput) this.$refs.satuanInput.value = 'Dokumen';
+            if (this.$refs.akInput) this.$refs.akInput.value = '0.0000';
+            if (this.$refs.kodeInput) this.$refs.kodeInput.value = '';
+            if (this.$refs.kuantitasInput) this.$refs.kuantitasInput.value = 1;
+        }
+    },
     searchQuery: '',
     jenisFilter: '',
     statusFilter: '',
-    masterKegiatans: {{ json_encode($masterKegiatans) }},
+    masterKegiatans: window.__ckpTargetMasterInit || [],
+    masterInitialList: window.__ckpTargetMasterInit || [],
+    masterTotalCount: {{ (int) ($totalMasterKegiatan ?? 0) }},
+    masterLoading: false,
+    masterSearchTimer: null,
+    masterAbortController: null,
     selectedMaster: null,
     masterSearch: '',
     masterSearchOpen: false,
     openTambahModal() {
         this.selectedMaster = null;
         this.masterSearch = '';
+        this.masterKegiatans = this.masterInitialList;
+        this.masterLoading = false;
         this.masterSearchOpen = false;
         this.selectMasterKegiatan(null);
         this.tambahOpen = true;
@@ -54,17 +121,45 @@
         }
         this.masterSearchOpen = false;
     },
-    get filteredMasterKegiatans() {
-        const q = (this.masterSearch || '').toLowerCase().trim();
+    onMasterSearchInput() {
+        clearTimeout(this.masterSearchTimer);
+        const q = (this.masterSearch || '').trim();
         if (!q) {
-            return this.masterKegiatans;
+            if (this.masterAbortController) this.masterAbortController.abort();
+            this.masterKegiatans = this.masterInitialList;
+            this.masterLoading = false;
+            return;
         }
-        return this.masterKegiatans.filter(k => 
-            (k.nama_kegiatan && k.nama_kegiatan.toLowerCase().includes(q)) ||
-            (k.kode_kegiatan && k.kode_kegiatan.toLowerCase().includes(q)) ||
-            (k.satuan && k.satuan.toLowerCase().includes(q)) ||
-            (k.bukti_fisik && k.bukti_fisik.toLowerCase().includes(q))
-        );
+        this.masterLoading = true;
+        this.masterSearchTimer = setTimeout(() => this.searchMasterRemote(q), 250);
+    },
+    async searchMasterRemote(q) {
+        if (this.masterAbortController) this.masterAbortController.abort();
+        const controller = new AbortController();
+        this.masterAbortController = controller;
+        try {
+            const data = await window.fetchMasterKegiatanList({
+                url: '{{ route('master.kegiatan.search') }}',
+                q,
+                userId: '{{ $targetUser->id }}',
+                tahun: '{{ $tahun }}',
+                context: 'ckp',
+                limit: 30,
+                signal: controller.signal
+            });
+            this.masterKegiatans = data.items || [];
+        } catch (err) {
+            if (err.name !== 'AbortError') {
+                console.error(err);
+            }
+        } finally {
+            if (this.masterAbortController === controller) {
+                this.masterLoading = false;
+            }
+        }
+    },
+    get filteredMasterKegiatans() {
+        return this.masterKegiatans;
     },
     openEdit(item) {
         this.editItem = { 
@@ -104,8 +199,8 @@
                     <span>Kategori:</span>
                 </div>
                 <select name="filter_pegawai" onchange="this.form.submit()" class="py-1.5 pl-3 pr-8 text-xs font-bold text-slate-800 bg-white border-0 focus:ring-0 cursor-pointer hover:bg-slate-50/60 transition-colors">
-                    <option value="kasi" {{ ($filterPegawai ?? '') === 'kasi' ? 'selected' : '' }}>Kepala Tim (Kasi)</option>
-                    <option value="staf" {{ ($filterPegawai ?? '') === 'staf' ? 'selected' : '' }}>Staf Pegawai</option>
+                    <option value="kasi" {{ ($filterPegawai ?? '') === 'kasi' ? 'selected' : '' }}>Ketua Tim</option>
+                    <option value="staf" {{ ($filterPegawai ?? '') === 'staf' ? 'selected' : '' }}>Anggota Tim</option>
                     <option value="semua" {{ ($filterPegawai ?? '') === 'semua' ? 'selected' : '' }}>Seluruh Pegawai</option>
                 </select>
             </div>
@@ -119,10 +214,10 @@
                     </svg>
                     <span>Pegawai:</span>
                 </div>
-                <select name="user_id" onchange="this.form.submit()" class="py-1.5 pl-3 pr-8 text-xs font-bold text-slate-800 bg-white border-0 focus:ring-0 cursor-pointer hover:bg-slate-50/60 transition-colors max-w-[220px] truncate">
+                <select name="user_id" onchange="this.form.submit()" class="py-1.5 pl-3 pr-8 text-xs font-bold text-slate-800 bg-white border-0 focus:ring-0 cursor-pointer hover:bg-slate-50/60 transition-colors max-w-[240px] truncate">
                     @foreach($allUsers as $u)
                         <option value="{{ $u->id }}" {{ $targetUser->id === $u->id ? 'selected' : '' }}>
-                            {{ $u->name }}
+                            {{ $u->name }}{{ $u->id === auth()->id() ? ' (Saya)' : '' }}
                         </option>
                     @endforeach
                 </select>
@@ -142,9 +237,9 @@
                     @endforeach
                 </select>
                 <select name="tahun" onchange="this.form.submit()" class="py-1.5 pl-3 pr-7 text-xs font-bold text-slate-800 bg-white border-0 focus:ring-0 cursor-pointer hover:bg-slate-50/60 transition-colors">
-                    @for($y = date('Y') + 1; $y >= 2020; $y--)
+                    @foreach(\App\Models\CkpTarget::getAvailableYears() as $y)
                         <option value="{{ $y }}" {{ $tahun == $y ? 'selected' : '' }}>{{ $y }}</option>
-                    @endfor
+                    @endforeach
                 </select>
             </div>
         </form>
@@ -181,6 +276,21 @@
         </div>
 
         <div class="flex flex-wrap items-center gap-2">
+            @if(auth()->user()->isKasi() && ($hasKasiSubordinates ?? false))
+                @if($targetUser->id !== auth()->id())
+                    <a href="{{ route('ckp.target.index', ['user_id' => auth()->id(), 'bulan' => $bulan, 'tahun' => $tahun]) }}"
+                       class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-700 text-xs font-semibold transition-all">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z"></path></svg>
+                        <span>Target Saya (Pilih Sumber Tim)</span>
+                    </a>
+                @elseif(isset($allUsers) && $allUsers->where('id', '!=', auth()->id())->isNotEmpty())
+                    @php $firstMember = $allUsers->first(fn($u) => $u->id !== auth()->id()); @endphp
+                    <a href="{{ route('ckp.target.index', ['user_id' => $firstMember->id, 'bulan' => $bulan, 'tahun' => $tahun]) }}"
+                       class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold transition-all">
+                        <span>Lihat Target Anggota</span>
+                    </a>
+                @endif
+            @endif
             @if($canManage)
                 <button @click="openTambahModal()" 
                         class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold shadow-sm transition-all">
@@ -189,8 +299,8 @@
                 </button>
             @endif
 
-            @if($targets->isNotEmpty() && $penilaian->status_target !== 'disetujui' && $canManage)
-                <form action="{{ route('ckp.target.ajukan') }}" method="POST" onsubmit="return confirm('Apakah Anda yakin ingin menetapkan target CKP bulan ini?')">
+            @if($targets->isNotEmpty() && $canManage && (($isStafOwner && $targets->where('status', '!=', 'disetujui')->isNotEmpty()) || (!$isStafOwner && $penilaian->status_target !== 'disetujui')))
+                <form action="{{ route('ckp.target.ajukan') }}" method="POST" onsubmit="return confirm('{{ $isStafOwner ? 'Ajukan target kegiatan bulan ini ke Ketua Tim untuk disetujui?' : 'Apakah Anda yakin ingin menetapkan target CKP bulan ini?' }}')">
                     @csrf
                     <input type="hidden" name="user_id" value="{{ $targetUser->id }}">
                     <input type="hidden" name="bulan" value="{{ $bulan }}">
@@ -198,12 +308,12 @@
                     <button type="submit" 
                             class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold shadow-sm transition-all">
                         <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"></path></svg>
-                        <span>Tetapkan Target</span>
+                        <span>{{ $isStafOwner ? 'Ajukan Target ke Ketua Tim' : 'Tetapkan Target' }}</span>
                     </button>
                 </form>
             @endif
 
-            @if($targets->isNotEmpty() && $canManage)
+            @if($targets->isNotEmpty() && $canResetBulan)
                 <form action="{{ route('ckp.target.reset-bulan', [$targetUser->id, $bulan, $tahun]) }}" method="POST" onsubmit="return confirm('Apakah Anda yakin ingin MENGHAPUS SELURUH TARGET & CKP bulan {{ $bulanNames[$bulan] }} {{ $tahun }} untuk {{ $targetUser->name }}?\n\nSeluruh nilai capaian, persetujuan, dan notifikasi pengajuan bulan ini akan ikut terhapus.')">
                     @csrf
                     @method('DELETE')
@@ -300,12 +410,33 @@
                         <td class="py-3 px-3 text-center font-bold text-slate-500">{{ $index + 1 }}</td>
                         <td class="py-3 px-3.5">
                             <span class="font-bold text-slate-800 block">{{ $t->uraian_kegiatan }}</span>
+                            @if($t->timKerja)
+                            <span class="inline-flex items-center gap-1 mt-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200/80">
+                                Tim: {{ $t->timKerja->singkatan ?: $t->timKerja->nama_tim }}
+                            </span>
+                            @endif
                             @if($t->keterangan)
                             <span class="text-[10px] text-slate-400 block mt-0.5">Ket: {{ $t->keterangan }}</span>
                             @endif
+                            @php $teamSummary = $t->getTeamProgressSummary(); @endphp
+                            @if($teamSummary['is_linked'])
+                            <span class="inline-flex items-center gap-1 mt-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200/80">
+                                <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1"></path></svg>
+                                @if(!empty($teamSummary['rule_labels']))
+                                    Tertaut Tim: {{ implode(', ', $teamSummary['rule_labels']) }} ({{ $teamSummary['count'] }} Anggota)
+                                @else
+                                    Tertaut: {{ $teamSummary['count'] }} Target Tim
+                                @endif
+                            </span>
+                            @endif
                         </td>
                         <td class="py-3 px-3 text-center text-slate-600">{{ $t->satuan }}</td>
-                        <td class="py-3 px-3 text-center font-bold text-slate-900">{{ number_format($t->target_kuantitas, 0) }}</td>
+                        <td class="py-3 px-3 text-center font-bold text-slate-900">
+                            <span>{{ number_format($t->target_kuantitas, 0) }}</span>
+                            @if($teamSummary['is_linked'])
+                                <span class="block text-[9px] font-semibold text-indigo-600">Otomatis Tim</span>
+                            @endif
+                        </td>
                         <td class="py-3 px-3 text-center font-bold text-blue-600">{{ number_format($t->angka_kredit, 4) }}</td>
                         <td class="py-3 px-3 text-center font-mono text-slate-500">{{ $t->kode_butir ?: '-' }}</td>
                         <td class="py-3 px-3 text-center">
@@ -321,8 +452,20 @@
                             @endif
                         </td>
                         <td class="py-3 px-3.5 text-center">
-                            @if($canManage)
-                            <div class="inline-flex items-center gap-1">
+                            @php
+                                $linkedRuleCount = $t->teamLinkRules->count();
+                                $linkedLegacyCount = $t->linkedMemberTargets->count();
+                                $hasAnyLink = $linkedRuleCount > 0 || $linkedLegacyCount > 0;
+                            @endphp
+                            <div class="inline-flex flex-wrap items-center justify-center gap-1">
+                                @if($isViewingOwnKasiTargets && $penilaian->status_realisasi !== 'disetujui')
+                                <button type="button"
+                                        @click="openLinkTimModal({{ $t->id }})"
+                                        class="px-2 py-1 rounded bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 font-semibold text-[11px]">
+                                    {{ $hasAnyLink ? 'Ubah Kegiatan Tim' : 'Pilih Target Tim' }}
+                                </button>
+                                @endif
+                                @if($canManage && !($isStafOwner && $t->status === 'disetujui'))
                                 <button type="button" @click="openEdit({{ json_encode($t) }})" class="px-2 py-1 rounded bg-blue-50 hover:bg-blue-100 text-blue-700 font-semibold text-[11px]">
                                     Edit
                                 </button>
@@ -333,10 +476,10 @@
                                         Hapus
                                     </button>
                                 </form>
+                                @elseif(!$isViewingOwnKasiTargets)
+                                <span class="text-[11px] text-slate-400 italic">Terkunci</span>
+                                @endif
                             </div>
-                            @else
-                            <span class="text-[11px] text-slate-400 italic">Terkunci</span>
-                            @endif
                         </td>
                     </tr>
                     @empty
@@ -382,70 +525,38 @@
                 <input type="hidden" name="user_id" value="{{ $targetUser->id }}">
                 <input type="hidden" name="bulan" value="{{ $bulan }}">
                 <input type="hidden" name="tahun" value="{{ $tahun }}">
-                <input type="hidden" name="master_kegiatan_id" x-ref="masterIdInput" :value="selectedMaster ? selectedMaster.id : ''">
+                <input type="hidden" name="master_kegiatan_id" x-ref="masterIdInput" :value="selectedMaster ? selectedMaster.id : selectedSkpMasterId">
 
-                <!-- 1. Pilihan Master Kegiatan Searchable (Sama seperti Modal SKP) -->
+                <!-- Seluruh role memilih kegiatan dari daftar SKP tahunan pegawai -->
                 <div>
-                    <label class="block font-semibold text-slate-700 mb-1">Pilih dari Master Kegiatan (Otomatis Isi)</label>
-                    <div class="relative">
-                        <button type="button" 
-                                @click="masterSearchOpen = !masterSearchOpen" 
-                                class="w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl border border-slate-300 bg-slate-50 hover:bg-white text-left transition-all focus:ring-2 focus:ring-blue-500">
-                            <div class="flex items-center gap-2 truncate">
-                                <template x-if="selectedMaster">
-                                    <span class="font-bold text-blue-700 truncate" x-text="selectedMaster.nama_kegiatan"></span>
-                                </template>
-                                <template x-if="!selectedMaster">
-                                    <span class="text-slate-400">-- Klik untuk cari kegiatan dari Master Kegiatan --</span>
-                                </template>
-                            </div>
-                            <div class="flex items-center gap-1.5 shrink-0">
-                                <template x-if="selectedMaster">
-                                    <span @click.stop="selectMasterKegiatan(null)" class="text-slate-400 hover:text-red-500 p-0.5" title="Reset pilihan">&times;</span>
-                                </template>
-                                <svg class="w-4 h-4 text-slate-400 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path></svg>
-                            </div>
-                        </button>
-
-                        <!-- Searchable Dropdown Popup -->
-                        <div x-show="masterSearchOpen" 
-                             @click.outside="masterSearchOpen = false" 
-                             class="absolute left-0 right-0 top-full mt-1.5 bg-white rounded-2xl shadow-xl border border-slate-200 z-50 p-2.5 space-y-2 max-h-72 overflow-hidden flex flex-col"
-                             x-cloak>
-                            <input type="text" 
-                                   x-model="masterSearch" 
-                                   placeholder="Ketik nama kegiatan / kode / satuan..." 
-                                   class="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs focus:ring-2 focus:ring-blue-500 focus:bg-white">
-                            <div class="overflow-y-auto flex-1 divide-y divide-slate-100 max-h-56">
-                                <template x-for="keg in filteredMasterKegiatans" :key="keg.id">
-                                    <button type="button" 
-                                            @click="selectMasterKegiatan(keg)" 
-                                            class="w-full text-left p-2.5 hover:bg-blue-50/60 rounded-xl transition-colors">
-                                        <div class="font-bold text-slate-800" x-text="keg.nama_kegiatan"></div>
-                                        <div class="flex items-center gap-3 mt-1 text-[11px] text-slate-500">
-                                            <span x-text="'Kode: ' + (keg.kode_kegiatan || '-')"></span>
-                                            <span x-text="'Satuan: ' + (keg.satuan || 'Dokumen')"></span>
-                                            <span class="font-bold text-blue-600" x-text="'AK: ' + parseFloat(keg.angka_kredit || 0).toFixed(4)"></span>
-                                            <template x-if="keg.is_skp">
-                                                <span class="px-2 py-0.5 rounded text-[10px] bg-amber-100 text-amber-800 font-bold" x-text="'SKP: Target ' + (keg.skp_target_kuantitas ? keg.skp_target_kuantitas : '-') + ' ' + (keg.satuan || '')"></span>
-                                            </template>
-                                        </div>
-                                    </button>
-                                </template>
-                                <template x-if="filteredMasterKegiatans.length === 0">
-                                    <div class="p-3 text-center text-slate-400 italic">Kegiatan tidak ditemukan.</div>
-                                </template>
-                            </div>
+                    <label class="block font-semibold text-slate-700 mb-1">Pilih Kegiatan dari SKP Tahun {{ $tahun }} *</label>
+                    @if(($skpOptions ?? collect())->isEmpty())
+                        <div class="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-xs space-y-1.5">
+                            <p>Belum ada kegiatan SKP tahun {{ $tahun }} untuk pegawai ini. Silakan buat atau lengkapi SKP terlebih dahulu di menu SKP.</p>
+                            @if(!auth()->user()->isStaf())
+                                <a href="{{ route('skp.index', ['user_id' => $targetUser->id, 'tahun' => $tahun]) }}" class="inline-flex items-center font-bold text-blue-700 hover:underline">
+                                    Buka Halaman SKP &rarr;
+                                </a>
+                            @endif
                         </div>
-                    </div>
+                    @else
+                        <select name="skp_tahunan_id" x-model="selectedSkpId" @change="onSelectSkpOption($event.target.value)" required
+                                class="w-full rounded-xl border border-slate-300 text-xs py-2.5 px-3 bg-white focus:ring-2 focus:ring-blue-500">
+                            <option value="">-- Pilih Kegiatan dari SKP --</option>
+                            @foreach($skpOptions as $skpOpt)
+                                <option value="{{ $skpOpt->id }}">
+                                    {{ $skpOpt->timKerja ? '[' . ($skpOpt->timKerja->singkatan ?: $skpOpt->timKerja->nama_tim) . '] ' : '' }}{{ $skpOpt->kegiatan_tugas_jabatan }} ({{ $skpOpt->satuan_kuantitas ?: 'Dokumen' }} | Target SKP: {{ number_format($skpOpt->target_kuantitas, 0) }})
+                                </option>
+                            @endforeach
+                        </select>
+                    @endif
                 </div>
 
-                <!-- 2. Uraian Kegiatan Tugas Jabatan -->
                 <div>
-                    <label class="block font-semibold text-slate-700 mb-1">Uraian Kegiatan Tugas Jabatan *</label>
-                    <textarea name="uraian_kegiatan" x-ref="uraianInput" required rows="2" 
-                              class="w-full rounded-xl border border-slate-300 text-xs py-2 px-3 focus:ring-2 focus:ring-blue-500 focus:bg-white" 
-                              placeholder="Nama atau rincian butir target kegiatan..."></textarea>
+                    <label class="block font-semibold text-slate-700 mb-1">Uraian Kegiatan Tugas Jabatan (Dari SKP)</label>
+                    <textarea name="uraian_kegiatan" x-ref="uraianInput" readonly tabindex="-1" rows="2"
+                              class="w-full rounded-xl border border-slate-200 bg-slate-100 text-slate-600 text-xs py-2 px-3 cursor-not-allowed select-none"
+                              placeholder="Otomatis terisi sesuai pilihan kegiatan SKP..."></textarea>
                 </div>
 
                 <!-- 3. Target Kuantitas & Satuan -->
@@ -542,7 +653,11 @@
 
                     <div>
                         <label class="block text-xs font-semibold text-slate-700 mb-1">Uraian Kegiatan</label>
-                        <textarea name="uraian_kegiatan" x-model="editItem.uraian_kegiatan" required rows="3" class="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs focus:ring-2 focus:ring-blue-500 focus:bg-white"></textarea>
+                        @if(auth()->user()->isStaf())
+                            <textarea name="uraian_kegiatan" x-model="editItem.uraian_kegiatan" readonly tabindex="-1" rows="3" class="w-full px-3 py-2 rounded-xl bg-slate-100 border border-slate-200 text-xs text-slate-600 cursor-not-allowed select-none"></textarea>
+                        @else
+                            <textarea name="uraian_kegiatan" x-model="editItem.uraian_kegiatan" required rows="3" class="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs focus:ring-2 focus:ring-blue-500 focus:bg-white"></textarea>
+                        @endif
                     </div>
 
                     <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -609,6 +724,10 @@
             </div>
         </div>
     </div>
+
+    @if($isViewingOwnKasiTargets)
+        @include('ckp.partials.link_tim_modal', ['redirectTo' => 'target'])
+    @endif
 
 </div>
 

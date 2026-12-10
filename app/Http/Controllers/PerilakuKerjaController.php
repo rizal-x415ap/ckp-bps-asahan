@@ -42,7 +42,7 @@ class PerilakuKerjaController extends Controller
             ]
         );
 
-        $arrayTahun = range(2017, max(2030, (int)date('Y') + 1));
+        $arrayTahun = \App\Models\CkpTarget::getAvailableYears();
 
         return view('perilaku.index', compact('penilai', 'targetUser', 'subordinats', 'perilaku', 'tahun', 'arrayTahun'));
     }

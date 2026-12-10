@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\CkpPenilaian;
 use App\Models\CkpRealisasi;
 use App\Models\CkpTarget;
+use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 
@@ -19,10 +20,13 @@ class CkpRealisasiController extends Controller
         $bulan = (int) $request->input('bulan', date('n'));
         $tahun = (int) $request->input('tahun', date('Y'));
 
+        // Sinkronkan terlebih dahulu target Kepala Tim yang tertaut ke gabungan anggota timnya
+        CkpTarget::syncLeaderTargetsForUser($user->id, $bulan, $tahun);
+
         $targets = CkpTarget::where('user_id', $user->id)
             ->where('bulan', $bulan)
             ->where('tahun', $tahun)
-            ->with('realisasi')
+            ->with(['timKerja', 'realisasi', 'masterKegiatan', 'teamLinkRules.timKerja', 'linkedMemberTargets.user', 'linkedMemberTargets.realisasi'])
             ->orderBy('id', 'asc')
             ->get();
 
@@ -40,16 +44,22 @@ class CkpRealisasiController extends Controller
                     'niplama' => $user->niplama ?: $user->username,
                     'bulan' => $bulan,
                     'tahun' => $tahun,
-                    'realisasi_kuantitas' => $t->target_kuantitas, // default sama dengan target
-                    'persen_kuantitas' => 100.00,
+                    'realisasi_kuantitas' => 0, // default realisasi awal adalah 0
+                    'persen_kuantitas' => 0.00,
                     'kualitas' => 100.00,
-                    'angka_kredit_riil' => $t->angka_kredit,
+                    'angka_kredit_riil' => 0.0000,
                     'kode_butir' => $t->kode_butir,
                     'keterangan' => $t->keterangan,
                     'status' => 'draft',
                 ]);
             }
         }
+
+        // Daftar pilihan berdasarkan Tim & Nama Kegiatan (khusus Kepala Tim itu sendiri)
+        $teamActivityPicker = $user->isKasi()
+            ? CkpTarget::buildTeamActivityPickerData($user, $bulan, $tahun)
+            : ['hasSubordinates' => false, 'teams' => [], 'groups' => []];
+        $hasKasiSubordinates = $teamActivityPicker['hasSubordinates'];
 
         $bulanNames = [
             1 => 'Januari', 2 => 'Februari', 3 => 'Maret', 4 => 'April',
@@ -70,7 +80,9 @@ class CkpRealisasiController extends Controller
             'bulanNames',
             'totalTarget',
             'totalAkTarget',
-            'totalAkRealisasi'
+            'totalAkRealisasi',
+            'teamActivityPicker',
+            'hasKasiSubordinates'
         ));
     }
 
@@ -84,32 +96,55 @@ class CkpRealisasiController extends Controller
         $items = $request->input('items', []);
 
         foreach ($items as $targetId => $data) {
-            $target = CkpTarget::find($targetId);
-            if (!$target || $target->user_id !== auth()->id()) continue;
+            $target = CkpTarget::with('realisasi')->find($targetId);
+            if (!$target || (int) $target->user_id !== (int) auth()->id()) continue;
+            if ($target->realisasi && $target->realisasi->status === 'disetujui') continue;
 
-            $realKuantitas = (float) ($data['realisasi_kuantitas'] ?? 0);
-            $targetKuantitas = (float) $target->target_kuantitas;
+            $isLinkedToTeam = $target->teamLinkRules()->exists() || $target->linkedMemberTargets()->exists();
             $kualitas = (float) ($data['kualitas'] ?? 100);
 
-            $persen = $targetKuantitas > 0 ? round(($realKuantitas / $targetKuantitas) * 100, 2) : 100.00;
-            $akRiil = $targetKuantitas > 0 ? round(($realKuantitas / $targetKuantitas) * (float) $target->angka_kredit, 4) : (float) $target->angka_kredit;
+            if ($isLinkedToTeam) {
+                // Untuk target Kepala Tim yang tertaut ke tim, hanya perbarui kualitas/keterangan lalu hitung ulang dari tim
+                CkpRealisasi::updateOrCreate(
+                    ['ckp_target_id' => $target->id],
+                    [
+                        'user_id' => auth()->id(),
+                        'niplama' => auth()->user()->niplama ?: auth()->user()->username,
+                        'bulan' => $bulan,
+                        'tahun' => $tahun,
+                        'kualitas' => $kualitas,
+                        'kode_butir' => $target->kode_butir,
+                        'keterangan' => $data['keterangan'] ?? null,
+                    ]
+                );
+                $target->syncRealisasiFromTeam();
+            } else {
+                $realKuantitas = (float) ($data['realisasi_kuantitas'] ?? 0);
+                $targetKuantitas = (float) $target->target_kuantitas;
 
-            CkpRealisasi::updateOrCreate(
-                ['ckp_target_id' => $target->id],
-                [
-                    'user_id' => auth()->id(),
-                    'niplama' => auth()->user()->niplama ?: auth()->user()->username,
-                    'bulan' => $bulan,
-                    'tahun' => $tahun,
-                    'realisasi_kuantitas' => $realKuantitas,
-                    'persen_kuantitas' => $persen,
-                    'kualitas' => $kualitas,
-                    'angka_kredit_riil' => $akRiil,
-                    'kode_butir' => $target->kode_butir,
-                    'keterangan' => $data['keterangan'] ?? null,
-                ]
-            );
+                $persen = $targetKuantitas > 0 ? round(($realKuantitas / $targetKuantitas) * 100, 2) : 100.00;
+                $akRiil = $targetKuantitas > 0 ? round(($realKuantitas / $targetKuantitas) * (float) $target->angka_kredit, 4) : (float) $target->angka_kredit;
+
+                CkpRealisasi::updateOrCreate(
+                    ['ckp_target_id' => $target->id],
+                    [
+                        'user_id' => auth()->id(),
+                        'niplama' => auth()->user()->niplama ?: auth()->user()->username,
+                        'bulan' => $bulan,
+                        'tahun' => $tahun,
+                        'realisasi_kuantitas' => $realKuantitas,
+                        'persen_kuantitas' => $persen,
+                        'kualitas' => $kualitas,
+                        'angka_kredit_riil' => $akRiil,
+                        'kode_butir' => $target->kode_butir,
+                        'keterangan' => $data['keterangan'] ?? null,
+                    ]
+                );
+            }
         }
+
+        // Sinkronkan juga target Kepala Tim lain yang menautkan realisasi pegawai ini
+        CkpTarget::syncLeadersLinkedToUser((int) auth()->id(), $bulan, $tahun);
 
         return redirect()->route('ckp.realisasi.index', compact('bulan', 'tahun'))
             ->with('success', 'Data realisasi capaian kinerja berhasil disimpan.');
@@ -124,10 +159,15 @@ class CkpRealisasiController extends Controller
         $tahun = (int) $request->input('tahun');
         $userId = auth()->id();
 
+        CkpTarget::syncLeaderTargetsForUser($userId, $bulan, $tahun);
+
         CkpRealisasi::where('user_id', $userId)
             ->where('bulan', $bulan)
             ->where('tahun', $tahun)
+            ->where('status', '!=', 'disetujui')
             ->update(['status' => 'diajukan']);
+
+        CkpTarget::syncLeadersLinkedToUser($userId, $bulan, $tahun);
 
         CkpPenilaian::updateOrCreate(
             ['user_id' => $userId, 'bulan' => $bulan, 'tahun' => $tahun],

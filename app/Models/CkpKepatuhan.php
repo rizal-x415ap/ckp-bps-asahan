@@ -52,4 +52,29 @@ class CkpKepatuhan extends Model
             default => 'Pending',
         };
     }
+
+    /**
+     * Inisialisasi indikator kepatuhan default untuk pegawai pada bulan/tahun tertentu.
+     */
+    public static function ensureDefaultsForUser(int $userId, int $bulan, int $tahun, ?int $creatorId = null): void
+    {
+        $masters = MasterKepatuhan::orderBy('id', 'asc')->get();
+
+        foreach ($masters as $mk) {
+            static::firstOrCreate(
+                [
+                    'user_id' => $userId,
+                    'bulan' => $bulan,
+                    'tahun' => $tahun,
+                    'master_kepatuhan_id' => $mk->id,
+                ],
+                [
+                    'target' => $mk->default_target ?? 20,
+                    'realisasi' => 0,
+                    'status' => '0',
+                    'creator_id' => $creatorId,
+                ]
+            );
+        }
+    }
 }

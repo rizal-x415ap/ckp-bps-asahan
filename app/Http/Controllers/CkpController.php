@@ -6,6 +6,7 @@ use App\Models\CkpKepatuhan;
 use App\Models\CkpPenilaian;
 use App\Models\CkpRealisasi;
 use App\Models\CkpTarget;
+use App\Models\MasterBebanKerja;
 use App\Models\MasterKegiatan;
 use App\Models\TimKerja;
 use App\Models\User;
@@ -85,7 +86,7 @@ class CkpController extends Controller
             $rekapMatrix[$u->id]['rata_tahunan'] = $bulanCount > 0 ? round($totalTahun / $bulanCount, 2) : 0.0;
         }
 
-        $arrayTahun = range(2017, max(2030, (int)date('Y') + 1));
+        $arrayTahun = CkpTarget::getAvailableYears();
         $timKerjaList = TimKerja::active()->orderBy('urutan', 'asc')->orderBy('nama_tim', 'asc')->pluck('nama_tim');
 
         return view('ckp.rekap_all', compact('users', 'rekapMatrix', 'tahun', 'arrayTahun', 'timKerjaList'));
@@ -98,6 +99,8 @@ class CkpController extends Controller
     {
         $bulan = (int) $request->input('bulan', date('n'));
         $tahun = (int) $request->input('tahun', date('Y'));
+
+        CkpTarget::syncLeaderTargetsForUser($user->id, $bulan, $tahun);
 
         // 1. Ambil target & realisasi
         $targets = CkpTarget::where('user_id', $user->id)
@@ -169,13 +172,9 @@ class CkpController extends Controller
             $avgKualitas = null;
         }
 
-        // B. Beban Kerja Proporsional (20% dari total penilaian CKP)
-        // Rumus: Poin AK = (Total AK Realisasi / Total AK Target) * 20, maks 20 poin
-        if ($totalAkTarget > 0) {
-            $bebanKerjaPoin = round(min(20.0, max(0.0, ($totalAkRealisasi / $totalAkTarget) * 20.0)), 2);
-        } else {
-            $bebanKerjaPoin = 0.0;
-        }
+        // B. Beban Kerja (AK) (20% dari total penilaian CKP) berdasarkan interval per Jabatan Fungsional
+        $bebanKerjaInfo = MasterBebanKerja::describeMatch((float) $totalAkRealisasi, $user->jabatan_fungsional_id);
+        $bebanKerjaPoin = $bebanKerjaInfo['poin'];
 
         // C. Kepatuhan (rata-rata capaian kepatuhan * 10)
         // Nilai kepatuhan hanya terbit jika sudah dinilai dan disetujui atasan
@@ -185,13 +184,18 @@ class CkpController extends Controller
         $kepatuhanPersenList = [];
         foreach ($kepatuhans as $k) {
             if ($k->target > 0) {
-                $kepatuhanPersenList[] = min(1.0, (float)$k->realisasi / (float)$k->target);
+                $kepatuhanPersenList[] = min(100.0, ((float)$k->realisasi / (float)$k->target) * 100);
+            } else {
+                $kepatuhanPersenList[] = 100.0;
             }
         }
 
+        $kepatuhanAvgPersen = count($kepatuhanPersenList) > 0
+            ? round(array_sum($kepatuhanPersenList) / count($kepatuhanPersenList), 2)
+            : 0.0;
+
         if ($isKepatuhanDisetujui && count($kepatuhanPersenList) > 0) {
-            $avgKepatuhanRasio = array_sum($kepatuhanPersenList) / count($kepatuhanPersenList);
-            $kepatuhanPoin = round($avgKepatuhanRasio * 10, 2);
+            $kepatuhanPoin = round($kepatuhanAvgPersen * 0.10, 2);
         } else {
             $kepatuhanPoin = null;
         }
@@ -204,38 +208,11 @@ class CkpController extends Controller
             $totalCkp = null;
         }
 
-        // Atasan Penilai
-        $penilai = User::where('role', 'kepala')->first();
-        if ($penilaian && $penilaian->penilai_id) {
-            $assignedPenilai = User::with(['pegawai.golongan', 'golongan'])->find($penilaian->penilai_id);
-            if ($assignedPenilai) {
-                $penilai = $assignedPenilai;
-            }
-        } elseif ($user->role === 'staf' || $user->role === 'ksk') {
-            $kasiPenilai = null;
-            $primaryTeam = $user->pegawai?->timKerjas()->whereNotNull('ketua_id')->first();
-            if ($primaryTeam && $primaryTeam->ketua_id) {
-                $kasiPenilai = User::find($primaryTeam->ketua_id);
-            }
-
-            if (!$kasiPenilai) {
-                $userTim = $user->tim_kerja;
-                $userUnit = $user->id_unitkerja;
-                $kasiPenilai = User::where('role', 'kasi')
-                    ->where(function ($q) use ($userTim, $userUnit) {
-                        if (!empty($userTim) && $userTim !== '-') {
-                            $q->whereHas('pegawai', fn($pq) => $pq->where('tim_kerja', $userTim));
-                        } elseif (!empty($userUnit)) {
-                            $q->whereHas('pegawai', fn($pq) => $pq->where('id_unitkerja', $userUnit));
-                        }
-                    })
-                    ->first();
-            }
-
-            if ($kasiPenilai) {
-                $penilai = $kasiPenilai;
-            }
-        }
+        // Atasan Penilai (Daftar Ketua Tim + Singkatan Tim Kerja, serta Kepala BPS sebagai TTD Pejabat Penilai)
+        $penilaiDisplay = CkpTarget::getPenilaiDisplayData($user, $bulan, $tahun);
+        $assessors = $penilaiDisplay['assessors'];
+        $ttdPenilai = $penilaiDisplay['ttd_penilai'];
+        $penilai = $ttdPenilai;
 
         $bulanNames = [
             1 => 'Januari', 2 => 'Februari', 3 => 'Maret', 4 => 'April',
@@ -243,7 +220,7 @@ class CkpController extends Controller
             9 => 'September', 10 => 'Oktober', 11 => 'November', 12 => 'Desember'
         ];
 
-        $arrayTahun = range(2017, max(2030, (int)date('Y') + 1));
+        $arrayTahun = CkpTarget::getAvailableYears();
 
         $viewData = array_merge([
             'user' => $user,
@@ -262,9 +239,13 @@ class CkpController extends Controller
             'totalAkRealisasi' => $totalAkRealisasi,
             'totalAk' => $totalAkRealisasi,
             'bebanKerjaPoin' => $bebanKerjaPoin,
+            'bebanKerjaInfo' => $bebanKerjaInfo,
             'kepatuhanPoin' => $kepatuhanPoin,
+            'kepatuhanAvgPersen' => $kepatuhanAvgPersen,
             'totalCkp' => $totalCkp,
             'penilai' => $penilai,
+            'assessors' => $assessors,
+            'ttdPenilai' => $ttdPenilai,
             'bulanNames' => $bulanNames,
             'arrayTahun' => $arrayTahun,
         ], $extraData);
@@ -287,10 +268,6 @@ class CkpController extends Controller
             return 0.0;
         }
 
-        if ((float) $penilaian->capaian_kinerja > 0) {
-            return (float) $penilaian->capaian_kinerja;
-        }
-
         $targets = CkpTarget::where('user_id', $user->id)
             ->where('bulan', $bulan)
             ->where('tahun', $tahun)
@@ -298,7 +275,7 @@ class CkpController extends Controller
             ->get();
 
         if ($targets->isEmpty()) {
-            return 0.0;
+            return (float) ($penilaian->capaian_kinerja ?? 0.0);
         }
 
         $persenKuantitasList = [];
@@ -333,15 +310,13 @@ class CkpController extends Controller
         }
 
         $avgKuantitas = count($persenKuantitasList) > 0 ? (array_sum($persenKuantitasList) / count($persenKuantitasList)) : 0.0;
-        $avgKualitas = count($kualitasList) > 0 ? (array_sum($kualitasList) / count($kualitasList)) : 0.0;
+        $avgKualitas = $penilaian->rata_kualitas !== null
+            ? (float) $penilaian->rata_kualitas
+            : (count($kualitasList) > 0 ? (array_sum($kualitasList) / count($kualitasList)) : 0.0);
 
-        // B. Beban Kerja Proporsional (20% dari total penilaian CKP)
-        // Rumus: Poin AK = (Total AK Realisasi / Total AK Target) * 20, maks 20 poin
-        if ($totalAkTarget > 0) {
-            $bebanKerjaPoin = round(min(20.0, max(0.0, ($totalAkRealisasi / $totalAkTarget) * 20.0)), 2);
-        } else {
-            $bebanKerjaPoin = 0.0;
-        }
+        // B. Beban Kerja (AK) (20% dari total penilaian CKP) berdasarkan interval per Jabatan Fungsional
+        $bebanKerjaInfo = MasterBebanKerja::describeMatch((float) $totalAkRealisasi, $user->jabatan_fungsional_id);
+        $bebanKerjaPoin = $bebanKerjaInfo['poin'];
 
         $kepatuhans = CkpKepatuhan::where('user_id', $user->id)
             ->where('bulan', $bulan)

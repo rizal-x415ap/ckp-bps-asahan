@@ -4,7 +4,52 @@
 
 @section('content')
 
-<div class="space-y-6">
+@php
+    $canLinkTeamTargets = auth()->user()->isKasi() && ($hasKasiSubordinates ?? false);
+    $teamPickerData = $teamActivityPicker ?? ['teams' => [], 'groups' => []];
+    $ownTargetsPayload = $targets->mapWithKeys(function ($t) {
+        return [
+            (int) $t->id => [
+                'id' => (int) $t->id,
+                'uraian' => $t->uraian_kegiatan,
+                'satuan' => $t->satuan,
+                'target' => (float) $t->target_kuantitas,
+                'linkedKeys' => $t->getSelectedTeamActivityKeys(),
+            ],
+        ];
+    });
+@endphp
+
+<script>
+    window.__ckpRealTeams = @json($teamPickerData['teams'] ?? []);
+    window.__ckpRealGroups = @json($teamPickerData['groups'] ?? []);
+    window.__ckpRealOwnMap = @json($ownTargetsPayload);
+</script>
+@include('ckp.partials.link_tim_js')
+
+<div class="space-y-6" x-data="{
+    ...window.ckpLinkTimMixin('__ckpRealTeams', '__ckpRealGroups', '__ckpRealOwnMap'),
+    searchQuery: '',
+    jenisFilter: '',
+    capaianFilter: '',
+    matchesRealisasi(uraian, kode, satuan, jenis, persen) {
+        const q = this.searchQuery.toLowerCase().trim();
+        const matchText = !q || (uraian && uraian.toLowerCase().includes(q)) || (kode && kode.toLowerCase().includes(q)) || (satuan && satuan.toLowerCase().includes(q));
+        const matchJenis = !this.jenisFilter || (jenis && jenis.toLowerCase() === this.jenisFilter.toLowerCase());
+        let matchCapaian = true;
+        if (this.capaianFilter === 'tercapai') {
+            matchCapaian = persen >= 100;
+        } else if (this.capaianFilter === 'belum') {
+            matchCapaian = persen < 100;
+        }
+        return matchText && matchJenis && matchCapaian;
+    },
+    resetRealisasiFilters() {
+        this.searchQuery = '';
+        this.jenisFilter = '';
+        this.capaianFilter = '';
+    }
+}">
 
     <!-- Header & Month Filter -->
     <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -27,9 +72,9 @@
                     @endforeach
                 </select>
                 <select name="tahun" onchange="this.form.submit()" class="py-1.5 pl-3 pr-7 text-xs font-bold text-slate-800 bg-white border-0 focus:ring-0 cursor-pointer hover:bg-slate-50/60 transition-colors">
-                    @for($y = date('Y') + 1; $y >= 2020; $y--)
+                    @foreach(\App\Models\CkpTarget::getAvailableYears() as $y)
                         <option value="{{ $y }}" {{ $tahun == $y ? 'selected' : '' }}>{{ $y }}</option>
-                    @endfor
+                    @endforeach
                 </select>
             </div>
         </form>
@@ -85,8 +130,8 @@
     <div class="bg-white rounded-2xl p-12 text-center border border-slate-200/80 shadow-sm space-y-3">
         <svg class="w-12 h-12 text-slate-300 mx-auto" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2"></path></svg>
         <h3 class="text-sm font-bold text-slate-700">Belum Ada Target Kegiatan di Bulan {{ $bulanNames[$bulan] }} {{ $tahun }}</h3>
-        @if(auth()->user()->isStaf() || auth()->user()->isKsk())
-            <p class="text-xs text-slate-500 max-w-md mx-auto">Target kegiatan bulanan ditetapkan oleh Kasi / Ketua Tim. Silakan konfirmasi atau tunggu penetapan target kegiatan dari Kasi / Ketua Tim Anda untuk bulan ini.</p>
+        @if(auth()->user()->isStaf())
+            <p class="text-xs text-slate-500 max-w-md mx-auto">Target kegiatan bulanan ditetapkan oleh Ketua Tim. Silakan konfirmasi atau tunggu penetapan target kegiatan dari Ketua Tim Anda untuk bulan ini.</p>
         @else
             <p class="text-xs text-slate-400 max-w-sm mx-auto">Realisasi hanya dapat diisi setelah target kegiatan (CKP-T) ditetapkan terlebih dahulu.</p>
             <a href="{{ route('ckp.target.index', ['bulan' => $bulan, 'tahun' => $tahun]) }}" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-blue-600 text-white text-xs font-semibold shadow-sm">
@@ -96,29 +141,7 @@
     </div>
     @else
 
-    <form action="{{ route('ckp.realisasi.store') }}" method="POST" class="space-y-4"
-          x-data="{
-              searchQuery: '',
-              jenisFilter: '',
-              capaianFilter: '',
-              matchesRealisasi(uraian, kode, satuan, jenis, persen) {
-                  const q = this.searchQuery.toLowerCase().trim();
-                  const matchText = !q || (uraian && uraian.toLowerCase().includes(q)) || (kode && kode.toLowerCase().includes(q)) || (satuan && satuan.toLowerCase().includes(q));
-                  const matchJenis = !this.jenisFilter || (jenis && jenis.toLowerCase() === this.jenisFilter.toLowerCase());
-                  let matchCapaian = true;
-                  if (this.capaianFilter === 'tercapai') {
-                      matchCapaian = persen >= 100;
-                  } else if (this.capaianFilter === 'belum') {
-                      matchCapaian = persen < 100;
-                  }
-                  return matchText && matchJenis && matchCapaian;
-              },
-              resetRealisasiFilters() {
-                  this.searchQuery = '';
-                  this.jenisFilter = '';
-                  this.capaianFilter = '';
-              }
-          }">
+    <form action="{{ route('ckp.realisasi.store') }}" method="POST" class="space-y-4">
         @csrf
         <input type="hidden" name="bulan" value="{{ $bulan }}">
         <input type="hidden" name="tahun" value="{{ $tahun }}">
@@ -194,38 +217,112 @@
                     </thead>
                     <tbody class="divide-y divide-slate-100">
                         @foreach($targets as $index => $t)
+                        @php
+                            $teamSummary = $t->getTeamProgressSummary();
+                            $isRowApproved = ($penilaian->status_realisasi === 'disetujui') || ($t->realisasi?->status === 'disetujui');
+                            $realQtyVal = (float) ($t->realisasi?->realisasi_kuantitas ?? 0);
+                            $realQtyFormatted = fmod($realQtyVal, 1) == 0.0 ? number_format($realQtyVal, 0) : number_format($realQtyVal, 2);
+                        @endphp
                         <tr class="hover:bg-slate-50/70 transition-colors"
-                            x-show="matchesRealisasi('{{ addslashes($t->uraian_kegiatan) }}', '{{ addslashes($t->kode_butir ?? '') }}', '{{ addslashes($t->satuan) }}', '{{ $t->jenis }}', {{ $t->realisasi?->persen_kuantitas ?? 100 }})">
+                            x-show="matchesRealisasi('{{ addslashes($t->uraian_kegiatan) }}', '{{ addslashes($t->kode_butir ?? '') }}', '{{ addslashes($t->satuan) }}', '{{ $t->jenis }}', {{ $t->realisasi?->persen_kuantitas ?? 0 }})">
                             <td class="py-3 px-3 text-center font-bold text-slate-500">{{ $index + 1 }}</td>
-                            <td class="py-3 px-3.5">
+                            <td class="py-3 px-3.5" x-data="{ showDetails: false }">
                                 <span class="font-bold text-slate-800 block">{{ $t->uraian_kegiatan }}</span>
-                                <span class="text-[10px] text-slate-400 font-mono">{{ $t->kode_butir ?: '-' }} &bull; {{ ucfirst($t->jenis) }}</span>
+                                <div class="flex flex-wrap items-center gap-1.5 mt-0.5">
+                                    <span class="text-[10px] text-slate-400 font-mono">{{ $t->kode_butir ?: '-' }} &bull; {{ ucfirst($t->jenis) }}</span>
+                                    @if($t->timKerja)
+                                        <span class="inline-flex px-1.5 py-0.5 rounded-full text-[9px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200/80">
+                                            Tim: {{ $t->timKerja->singkatan ?: $t->timKerja->nama_tim }}
+                                        </span>
+                                    @endif
+                                    @if($t->realisasi?->status === 'disetujui')
+                                        <span class="inline-flex px-1.5 py-0.5 rounded-full text-[9px] font-bold bg-emerald-100 text-emerald-800">
+                                            &check; Disetujui
+                                        </span>
+                                    @elseif($t->realisasi?->status === 'ditolak')
+                                        <span class="inline-flex px-1.5 py-0.5 rounded-full text-[9px] font-bold bg-red-100 text-red-800">
+                                            &times; Ditolak
+                                        </span>
+                                    @endif
+                                </div>
+
+                                @if($teamSummary['is_linked'] || ($canLinkTeamTargets && $penilaian->status_realisasi !== 'disetujui'))
+                                <div class="mt-1.5 flex flex-wrap items-center gap-1.5">
+                                    @if($teamSummary['is_linked'])
+                                        @php
+                                            $sumRealFmt = fmod($teamSummary['sum_realisasi'], 1) == 0.0 ? number_format($teamSummary['sum_realisasi'], 0) : number_format($teamSummary['sum_realisasi'], 2);
+                                            $sumTgtFmt = fmod($teamSummary['sum_target'], 1) == 0.0 ? number_format($teamSummary['sum_target'], 0) : number_format($teamSummary['sum_target'], 2);
+                                        @endphp
+                                        <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200/80">
+                                            @if(!empty($teamSummary['rule_labels']))
+                                                {{ implode(', ', $teamSummary['rule_labels']) }} ({{ $teamSummary['count'] }} Anggota &bull; Total Realisasi: {{ $sumRealFmt }})
+                                            @else
+                                                Gabungan Tim ({{ $teamSummary['count'] }} Target: Total Realisasi {{ $sumRealFmt }})
+                                            @endif
+                                        </span>
+                                        <button type="button"
+                                                @click="showDetails = !showDetails"
+                                                class="text-[10px] font-semibold text-indigo-600 hover:text-indigo-800 underline">
+                                            <span x-text="showDetails ? 'Tutup Rincian' : 'Rincian Anggota'"></span>
+                                        </button>
+                                    @endif
+
+                                    @if($canLinkTeamTargets && $penilaian->status_realisasi !== 'disetujui')
+                                        <button type="button"
+                                                @click="openLinkTimModal({{ $t->id }})"
+                                                class="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-[10px] font-bold transition-colors">
+                                            {{ $teamSummary['is_linked'] ? 'Ubah Target Tim' : 'Pilih Target Tim' }}
+                                        </button>
+                                    @endif
+                                </div>
+
+                                @if($teamSummary['is_linked'])
+                                <div x-show="showDetails" x-cloak class="mt-2 p-2 rounded-lg bg-slate-50 border border-slate-200 space-y-1">
+                                    @foreach($teamSummary['details'] as $dt)
+                                        <div class="flex items-center justify-between gap-2 text-[10px] text-slate-600">
+                                            <span class="truncate"><strong class="text-slate-800">{{ $dt['user_name'] }}</strong> &mdash; {{ $dt['uraian'] }}</span>
+                                            <span class="font-mono font-bold text-slate-700 shrink-0">{{ $dt['realisasi_qty'] }}/{{ $dt['target_qty'] }} {{ $dt['satuan'] }}</span>
+                                        </div>
+                                    @endforeach
+                                </div>
+                                @endif
+                                @endif
                             </td>
                             <td class="py-3 px-3 text-center text-slate-600">{{ $t->satuan }}</td>
                             <td class="py-3 px-3 text-center font-bold text-slate-800">{{ number_format($t->target_kuantitas, 0) }}</td>
                             
                             <!-- Input Realisasi Kuantitas -->
                             <td class="py-2 px-2 text-center">
-                                @if($penilaian->status_realisasi !== 'disetujui')
+                                @if($teamSummary['is_linked'])
+                                    <div class="inline-flex flex-col items-center">
+                                        <span class="px-2.5 py-1 rounded-lg bg-indigo-50 border border-indigo-200 text-indigo-800 font-bold text-xs">
+                                            {{ $realQtyFormatted }}
+                                        </span>
+                                        <span class="text-[9px] text-indigo-600 font-semibold mt-0.5">Otomatis dari tim</span>
+                                    </div>
+                                    @if(!$isRowApproved)
+                                        <input type="hidden" name="items[{{ $t->id }}][realisasi_kuantitas]" value="{{ $t->realisasi?->realisasi_kuantitas ?? 0 }}">
+                                    @endif
+                                @elseif(!$isRowApproved)
                                 <input type="number" 
                                        step="1" 
                                        min="0"
                                        name="items[{{ $t->id }}][realisasi_kuantitas]" 
-                                       value="{{ $t->realisasi?->realisasi_kuantitas ?? $t->target_kuantitas }}"
+                                       value="{{ $t->realisasi ? (fmod((float) $t->realisasi->realisasi_kuantitas, 1) == 0.0 ? number_format((float) $t->realisasi->realisasi_kuantitas, 0, '.', '') : (float) $t->realisasi->realisasi_kuantitas) : 0 }}"
                                        class="w-20 px-2 py-1 text-center font-bold rounded-lg border border-slate-300 text-xs focus:ring-1 focus:ring-blue-500">
                                 @else
-                                <span class="font-bold text-slate-800">{{ number_format($t->realisasi?->realisasi_kuantitas ?? 0, 0) }}</span>
+                                <span class="font-bold text-slate-800">{{ $realQtyFormatted }}</span>
                                 @endif
                             </td>
 
                             <!-- Persen Capaian -->
                             <td class="py-3 px-3 text-center font-bold {{ ($t->realisasi?->persen_kuantitas ?? 0) >= 100 ? 'text-emerald-600' : 'text-amber-600' }}">
-                                {{ number_format($t->realisasi?->persen_kuantitas ?? 100, 1) }}%
+                                {{ number_format($t->realisasi?->persen_kuantitas ?? 0, 1) }}%
                             </td>
 
                             <!-- Input Kualitas -->
                             <td class="py-2 px-2 text-center">
-                                @if($penilaian->status_realisasi !== 'disetujui')
+                                @if(!$isRowApproved)
                                 <input type="number" 
                                        step="1" 
                                        min="0"
@@ -245,7 +342,7 @@
 
                             <!-- Input Keterangan -->
                             <td class="py-2 px-3">
-                                @if($penilaian->status_realisasi !== 'disetujui')
+                                @if(!$isRowApproved)
                                 <input type="text" 
                                        name="items[{{ $t->id }}][keterangan]" 
                                        value="{{ $t->realisasi?->keterangan ?? '' }}" 
@@ -298,6 +395,10 @@
     </div>
     @endif
 
+    @endif
+
+    @if($canLinkTeamTargets)
+        @include('ckp.partials.link_tim_modal', ['redirectTo' => 'realisasi'])
     @endif
 
 </div>

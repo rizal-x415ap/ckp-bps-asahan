@@ -12,17 +12,40 @@
     foreach ($pegawais as $p) {
         $pegawaiCounts[$p->id] = count($membershipMap[$p->id] ?? []);
     }
+    $pegawaisMeta = $pegawais->map(function ($p) {
+        return [
+            'id' => (int) $p->id,
+            'nama' => (string) $p->nama_lengkap,
+            'nip' => (string) ($p->nipbaru ?: $p->niplama ?: ''),
+            'role' => (string) ($p->user?->role ?? 'staf'),
+        ];
+    })->values()->all();
+    $timNamesMap = [];
+    foreach ($timKerjas as $t) {
+        $timNamesMap[$t->id] = $t->singkatan ?: $t->nama_tim;
+    }
 @endphp
+
+<script>
+    window.__timMemberships = @json($membershipMap);
+    window.__timCounts = @json($timCounts);
+    window.__pegawaiCounts = @json($pegawaiCounts);
+    window.__pegawaisMeta = @json($pegawaisMeta);
+    window.__timNamesMap = @json($timNamesMap);
+</script>
 
 <div class="space-y-5"
      x-data="{
          searchPegawai: '',
          roleFilter: '',
          searchTim: '',
-         memberships: {{ json_encode($membershipMap) }},
-         timCounts: {{ json_encode($timCounts) }},
-         pegawaiCounts: {{ json_encode($pegawaiCounts) }},
+         memberships: window.__timMemberships || {},
+         timCounts: window.__timCounts || {},
+         pegawaiCounts: window.__pegawaiCounts || {},
+         pegawaisMeta: window.__pegawaisMeta || [],
+         timNamesMap: window.__timNamesMap || {},
          savingCells: {},
+         savingTeams: {},
          toast: { show: false, message: '', type: 'success' },
          toastTimer: null,
          showToast(msg, type = 'success') {
@@ -34,19 +57,45 @@
              const list = this.memberships[pegawaiId] || [];
              return list.includes(Number(timId));
          },
+         isTeamSaving(timId) {
+             return Boolean(this.savingTeams[timId]);
+         },
          isSaving(pegawaiId, timId) {
-             return Boolean(this.savingCells[pegawaiId + '_' + timId]);
+             return Boolean(this.savingCells[pegawaiId + '_' + timId]) || this.isTeamSaving(timId);
          },
          matchesPegawai(nama, nip, role) {
              const q = this.searchPegawai.toLowerCase().trim();
-             const matchText = !q || nama.toLowerCase().includes(q) || nip.toLowerCase().includes(q);
+             const matchText = !q || (nama || '').toLowerCase().includes(q) || (nip || '').toLowerCase().includes(q);
              let matchRole = true;
              if (this.roleFilter === 'kasi') {
                  matchRole = role === 'kasi';
              } else if (this.roleFilter === 'staf') {
-                 matchRole = role === 'staf' || role === 'ksk';
+                 matchRole = role === 'staf';
              }
              return matchText && matchRole;
+         },
+         getVisiblePegawaiIds() {
+             return this.pegawaisMeta
+                 .filter(p => this.matchesPegawai(p.nama, p.nip, p.role))
+                 .map(p => Number(p.id));
+         },
+         getTeamVisibleStats(timId) {
+             const visibleIds = this.getVisiblePegawaiIds();
+             const total = visibleIds.length;
+             if (total === 0) return { total: 0, checked: 0 };
+             let checkedCount = 0;
+             for (const pid of visibleIds) {
+                 if (this.isMember(pid, timId)) checkedCount++;
+             }
+             return { total, checked: checkedCount };
+         },
+         isTeamAllChecked(timId) {
+             const stats = this.getTeamVisibleStats(timId);
+             return stats.total > 0 && stats.checked === stats.total;
+         },
+         isTeamIndeterminate(timId) {
+             const stats = this.getTeamVisibleStats(timId);
+             return stats.checked > 0 && stats.checked < stats.total;
          },
          matchesTim(namaTim, singkatan) {
              const q = this.searchTim.toLowerCase().trim();
@@ -95,6 +144,69 @@
              } finally {
                  delete this.savingCells[key];
              }
+         },
+         async toggleTeamBulk(timId) {
+             if (this.isTeamSaving(timId)) return;
+             const visibleIds = this.getVisiblePegawaiIds();
+             if (visibleIds.length === 0) return;
+
+             const stats = this.getTeamVisibleStats(timId);
+             const allWereChecked = stats.total > 0 && stats.checked === stats.total;
+             const targetChecked = !allWereChecked;
+
+             if (!targetChecked) {
+                 const timName = this.timNamesMap[timId] || 'Tim Kerja';
+                 if (!confirm('Keluarkan ' + stats.checked + ' pegawai yang tampil dari tim ' + timName + '?')) {
+                     return;
+                 }
+             }
+
+             this.savingTeams[timId] = true;
+
+             try {
+                 const response = await fetch('{{ route('master.tim-kerja.anggota.toggle-bulk') }}', {
+                     method: 'POST',
+                     headers: {
+                         'Content-Type': 'application/json',
+                         'Accept': 'application/json',
+                         'X-CSRF-TOKEN': document.querySelector('meta[name=csrf-token]').getAttribute('content')
+                     },
+                     body: JSON.stringify({
+                         tim_kerja_id: timId,
+                         pegawai_ids: visibleIds,
+                         checked: targetChecked
+                     })
+                 });
+
+                 const data = await response.json();
+                 if (!response.ok || !data.success) {
+                     throw new Error(data.message || 'Gagal menyimpan perubahan tim secara massal.');
+                 }
+
+                 const affectedIds = data.affected_pegawai_ids || visibleIds;
+                 for (const pid of affectedIds) {
+                     let list = [...(this.memberships[pid] || [])];
+                     if (targetChecked && !list.includes(Number(timId))) {
+                         list.push(Number(timId));
+                     } else if (!targetChecked) {
+                         list = list.filter(id => Number(id) !== Number(timId));
+                     }
+                     this.memberships[pid] = list;
+                 }
+
+                 if (data.pegawai_team_counts) {
+                     for (const [pid, cnt] of Object.entries(data.pegawai_team_counts)) {
+                         this.pegawaiCounts[pid] = cnt;
+                     }
+                 }
+                 this.timCounts[timId] = data.tim_member_count;
+
+                 this.showToast(data.message, 'success');
+             } catch (err) {
+                 this.showToast(err.message || 'Terjadi kesalahan saat menyimpan.', 'error');
+             } finally {
+                 delete this.savingTeams[timId];
+             }
          }
      }">
 
@@ -132,8 +244,8 @@
                 <select x-model="roleFilter"
                         class="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-medium text-slate-700 focus:ring-2 focus:ring-blue-500 focus:bg-white">
                     <option value="">-- Semua Role ({{ $pegawais->count() }} Pegawai) --</option>
-                    <option value="staf">Staf / KSK</option>
-                    <option value="kasi">Ketua Tim (Kasi)</option>
+                    <option value="staf">Anggota Tim</option>
+                    <option value="kasi">Ketua Tim</option>
                 </select>
             </div>
 
@@ -155,6 +267,9 @@
             <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200 font-semibold">
                 <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"></path></svg>
                 <span>Centang = Otomatis Tersimpan</span>
+            </span>
+            <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-blue-50 text-blue-700 border border-blue-200 font-semibold">
+                <span>Checkbox "Semua" di judul kolom = Pilih sekaligus sesuai filter</span>
             </span>
         </div>
     </div>
@@ -236,6 +351,20 @@
                                     {{ $t->anggota_count }} org
                                 </span>
                             </div>
+                            <div class="mt-1.5 pt-1.5 border-t border-slate-200/80 flex items-center justify-center">
+                                <label class="inline-flex items-center gap-1 cursor-pointer select-none px-1.5 py-0.5 rounded hover:bg-slate-200/70 transition-colors"
+                                       :class="isTeamSaving({{ $t->id }}) ? 'opacity-50 pointer-events-none' : ''"
+                                       :title="(isTeamAllChecked({{ $t->id }}) ? 'Keluarkan semua pegawai yang tampil dari' : 'Masukkan semua pegawai yang tampil ke') + ' tim {{ addslashes($t->singkatan ?: $t->nama_tim) }}'">
+                                    <input type="checkbox"
+                                           :checked="isTeamAllChecked({{ $t->id }})"
+                                           :indeterminate.prop="isTeamIndeterminate({{ $t->id }})"
+                                           :disabled="isTeamSaving({{ $t->id }}) || getVisiblePegawaiIds().length === 0"
+                                           @click.prevent="toggleTeamBulk({{ $t->id }})"
+                                           class="w-3.5 h-3.5 rounded border-slate-400 text-blue-600 focus:ring-blue-500 cursor-pointer disabled:opacity-40">
+                                    <span class="text-[10px] font-semibold text-slate-600"
+                                          x-text="isTeamSaving({{ $t->id }}) ? 'Proses...' : 'Semua'">Semua</span>
+                                </label>
+                            </div>
                         </th>
                         @endforeach
                     </tr>
@@ -257,10 +386,8 @@
                                     <div class="flex items-center gap-1.5 mt-0.5 flex-wrap">
                                         @if($role === 'kasi')
                                             <span class="inline-flex px-1.5 py-0.5 rounded text-[9px] font-bold bg-indigo-100 text-indigo-700">Ketua Tim</span>
-                                        @elseif($role === 'ksk')
-                                            <span class="inline-flex px-1.5 py-0.5 rounded text-[9px] font-bold bg-amber-100 text-amber-700">KSK</span>
                                         @else
-                                            <span class="inline-flex px-1.5 py-0.5 rounded text-[9px] font-bold bg-slate-100 text-slate-600">Staf</span>
+                                            <span class="inline-flex px-1.5 py-0.5 rounded text-[9px] font-bold bg-slate-100 text-slate-600">Anggota Tim</span>
                                         @endif
                                         <span class="text-[10px] font-mono text-slate-400">{{ $p->nipbaru ?: $p->niplama }}</span>
                                     </div>

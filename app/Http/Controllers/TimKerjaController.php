@@ -6,6 +6,7 @@ use App\Models\Pegawai;
 use App\Models\TimKerja;
 use App\Models\User;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 
 class TimKerjaController extends Controller
@@ -134,6 +135,77 @@ class TimKerjaController extends Controller
             'pegawai_team_count' => $pegawaiTeamCount,
             'tim_member_count' => $timMemberCount,
             'primary_tim_kerja' => $pegawai->tim_kerja,
+        ]);
+    }
+
+    /**
+     * Simpan / Toggle keanggotaan banyak pegawai sekaligus dalam satu Tim Kerja (AJAX)
+     */
+    public function toggleAnggotaBulk(Request $request)
+    {
+        $validated = $request->validate([
+            'tim_kerja_id' => ['required', 'integer', 'exists:tim_kerjas,id'],
+            'pegawai_ids' => ['required', 'array', 'min:1'],
+            'pegawai_ids.*' => ['integer', 'exists:pegawais,id'],
+            'checked' => ['required', 'boolean'],
+        ]);
+
+        $timKerja = TimKerja::findOrFail($validated['tim_kerja_id']);
+        $checked = (bool) $validated['checked'];
+
+        $requestedIds = collect($validated['pegawai_ids'])
+            ->map(fn($id) => (int) $id)
+            ->unique()
+            ->values()
+            ->all();
+
+        $eligibleIds = Pegawai::whereIn('id', $requestedIds)
+            ->whereHas('user', function ($q) {
+                $q->whereNotIn('role', ['admin', 'kepala']);
+            })
+            ->pluck('id')
+            ->map(fn($id) => (int) $id)
+            ->values()
+            ->all();
+
+        if (empty($eligibleIds)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Tidak ada pegawai valid yang dipilih.',
+            ], 422);
+        }
+
+        DB::transaction(function () use ($timKerja, $eligibleIds, $checked) {
+            if ($checked) {
+                $timKerja->anggota()->syncWithoutDetaching($eligibleIds);
+            } else {
+                $timKerja->anggota()->detach($eligibleIds);
+            }
+        });
+
+        $affectedPegawais = Pegawai::with('timKerjas')
+            ->whereIn('id', $eligibleIds)
+            ->get();
+
+        $pegawaiTeamCounts = [];
+        foreach ($affectedPegawais as $p) {
+            $p->syncPrimaryTimKerja();
+            $pegawaiTeamCounts[$p->id] = $p->timKerjas->count();
+        }
+
+        $timLabel = $timKerja->singkatan ?: $timKerja->nama_tim;
+        $timMemberCount = $timKerja->anggota()->count();
+        $actionLabel = $checked ? 'dimasukkan ke' : 'dikeluarkan dari';
+        $totalAffected = count($eligibleIds);
+
+        return response()->json([
+            'success' => true,
+            'message' => "{$totalAffected} pegawai berhasil {$actionLabel} tim {$timLabel}.",
+            'tim_kerja_id' => (int) $timKerja->id,
+            'checked' => $checked,
+            'affected_pegawai_ids' => $eligibleIds,
+            'pegawai_team_counts' => $pegawaiTeamCounts,
+            'tim_member_count' => $timMemberCount,
         ]);
     }
 

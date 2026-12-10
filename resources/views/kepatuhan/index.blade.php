@@ -9,11 +9,11 @@
     <div class="bg-white rounded-2xl shadow-sm border border-slate-200/80 p-5 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
         <div>
             <h2 class="text-lg font-bold text-slate-800">Target & Realisasi Kepatuhan</h2>
-            <p class="text-xs text-slate-500">Penilaian indikator kepatuhan pegawai BPS Kabupaten Asahan oleh Atasan (Kasi / Kepala)</p>
+            <p class="text-xs text-slate-500">Penilaian indikator kepatuhan pegawai BPS Kabupaten Asahan oleh Atasan / Petugas Penilai Kepatuhan</p>
         </div>
 
         <form method="GET" action="{{ route('ckp.kepatuhan.index') }}" class="flex flex-wrap items-center gap-2.5">
-            @if(auth()->user()->isAdmin() || auth()->user()->isKepala())
+            @if(auth()->user()->canAssessAllKepatuhan())
             <!-- Filter Kategori Pegawai / Kasi -->
             <div class="inline-flex items-center rounded-xl border border-slate-300 bg-white shadow-xs overflow-hidden focus-within:ring-2 focus-within:ring-blue-500 focus-within:border-blue-600 transition-all">
                 <label for="filter_pegawai" class="flex items-center gap-1.5 px-3 py-1.5 bg-slate-50 border-r border-slate-200 text-xs font-bold text-slate-700 select-none">
@@ -24,8 +24,8 @@
                 </label>
                 <select name="filter_pegawai" id="filter_pegawai" onchange="const uSelect = document.getElementById('user_id'); if (uSelect) uSelect.disabled = true; this.form.submit()" 
                         class="py-1.5 pl-3 pr-8 text-xs font-bold text-slate-800 bg-white border-0 focus:ring-0 cursor-pointer hover:bg-slate-50/60 transition-colors">
-                    <option value="kasi" {{ ($filterPegawai ?? '') === 'kasi' ? 'selected' : '' }}>Kepala Tim (Kasi)</option>
-                    <option value="staf" {{ ($filterPegawai ?? '') === 'staf' ? 'selected' : '' }}>Staf Pegawai</option>
+                    <option value="kasi" {{ ($filterPegawai ?? '') === 'kasi' ? 'selected' : '' }}>Ketua Tim</option>
+                    <option value="staf" {{ ($filterPegawai ?? '') === 'staf' ? 'selected' : '' }}>Anggota Tim</option>
                     <option value="semua" {{ ($filterPegawai ?? '') === 'semua' ? 'selected' : '' }}>Seluruh Pegawai</option>
                 </select>
             </div>
@@ -44,7 +44,7 @@
                         class="py-1.5 pl-3 pr-8 text-xs font-bold text-slate-800 bg-white border-0 focus:ring-0 cursor-pointer hover:bg-slate-50/60 transition-colors max-w-[280px]">
                     @foreach($subordinats as $sub)
                         <option value="{{ $sub->id }}" {{ $targetUser->id == $sub->id ? 'selected' : '' }}>
-                            {{ $sub->nama_lengkap }} ({{ $sub->tim_kerja_display !== '-' ? $sub->tim_kerja_display : ($sub->unitKerja?->nama_panjang ?? 'BPS') }})
+                            {{ $sub->nama_lengkap }}
                         </option>
                     @endforeach
                 </select>

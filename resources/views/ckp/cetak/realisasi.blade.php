@@ -152,39 +152,23 @@
                     </tr>
                 </table>
             </td>
-            <td width="50%">
-                <table width="100%">
-                    <tr>
-                        <td width="35%"><strong>Pejabat Penilai</strong></td>
-                        <td width="5%">:</td>
-                        <td>{{ $penilai?->nama_lengkap ?? '-' }}</td>
-                    </tr>
-                    <tr>
-                        <td>NIP</td>
-                        <td>:</td>
-                        <td>{{ $penilai?->nipbaru ?: ($penilai?->niplama ?? '-') }}</td>
-                    </tr>
-                    <tr>
-                        <td>Pangkat/Golongan</td>
-                        <td>:</td>
-                        <td>{{ $penilai?->golongan?->pangkat ?? '-' }} / {{ $penilai?->golongan?->nama_golongan ?? '-' }}</td>
-                    </tr>
-                    <tr>
-                        <td>Jabatan</td>
-                        <td>:</td>
-                        <td>{{ $penilai?->jabatan ?: '-' }}</td>
-                    </tr>
-                    <tr>
-                        <td>Unit Organisasi</td>
-                        <td>:</td>
-                        <td>BPS Kabupaten Asahan</td>
-                    </tr>
-                </table>
+            <td width="50%" style="vertical-align: top;">
+                @include('ckp.cetak.partials.penilai_info')
             </td>
         </tr>
     </table>
 
-    <!-- I. KEGIATAN REALISASI (CKP-R) -->
+    <!-- I. KEGIATAN REALISASI (CKP-R) DENGAN PEMISAH UTAMA & TAMBAHAN -->
+    @php
+        $utamaItems = $kegiatanUtama ?? $targets->filter(fn($t) => $t->jenis === 'utama')->values();
+        $tambahanItems = $kegiatanTambahan ?? $targets->filter(fn($t) => $t->jenis === 'tambahan')->values();
+        $kelompokCetakR = [
+            ['label' => 'UTAMA', 'items' => $utamaItems, 'emptyText' => 'Tidak ada kegiatan utama.'],
+        ];
+        if ($tambahanItems->isNotEmpty()) {
+            $kelompokCetakR[] = ['label' => 'TAMBAHAN', 'items' => $tambahanItems, 'emptyText' => 'Tidak ada kegiatan tambahan.'];
+        }
+    @endphp
     <div class="section-title">I. Kegiatan Realisasi (CKP-R)</div>
     <table class="data-table">
         <thead>
@@ -206,29 +190,42 @@
             </tr>
         </thead>
         <tbody>
-            @forelse($targets as $idx => $t)
-            <tr>
-                <td align="center">{{ $idx + 1 }}</td>
-                <td>{{ $t->uraian_kegiatan }}</td>
-                <td align="center">{{ $t->satuan }}</td>
-                <td align="center">{{ number_format($t->target_kuantitas, 0) }}</td>
-                <td align="center"><strong>{{ number_format($t->realisasi?->realisasi_kuantitas ?? 0, 0) }}</strong></td>
-                <td align="center">{{ number_format($t->realisasi?->persen_kuantitas ?? 0, 1) }}%</td>
-                <td align="center"><strong>{{ number_format($t->realisasi?->kualitas ?? 100, 0) }}%</strong></td>
-                <td align="center">{{ number_format($t->angka_kredit, 4) }}</td>
-                <td align="center"><strong>{{ number_format($t->realisasi?->angka_kredit_riil ?? 0, 4) }}</strong></td>
-                <td>{{ $t->realisasi?->keterangan ?: '-' }}</td>
-            </tr>
-            @empty
+            @if($targets->isEmpty())
             <tr>
                 <td colspan="10" align="center" style="padding: 20px;">Tidak ada data realisasi kegiatan.</td>
             </tr>
-            @endforelse
+            @else
+                @foreach($kelompokCetakR as $kelompok)
+                    <tr style="background-color: #eef2ff;">
+                        <td colspan="10"><strong>{{ $kelompok['label'] }}</strong></td>
+                    </tr>
+                    @forelse($kelompok['items'] as $idx => $t)
+                    <tr>
+                        <td align="center">{{ $idx + 1 }}</td>
+                        <td>{{ $t->uraian_kegiatan }}</td>
+                        <td align="center">{{ $t->satuan }}</td>
+                        <td align="center">{{ number_format($t->target_kuantitas, 0) }}</td>
+                        <td align="center"><strong>{{ number_format($t->realisasi?->realisasi_kuantitas ?? 0, 0) }}</strong></td>
+                        <td align="center">{{ number_format($t->realisasi?->persen_kuantitas ?? 0, 1) }}%</td>
+                        <td align="center"><strong>{{ $isRealisasiDisetujui ? number_format($t->realisasi?->kualitas ?? 100, 0) . '%' : '-' }}</strong></td>
+                        <td align="center">{{ number_format($t->angka_kredit, 4) }}</td>
+                        <td align="center"><strong>{{ number_format($t->realisasi?->angka_kredit_riil ?? 0, 4) }}</strong></td>
+                        <td>{{ $t->realisasi?->keterangan ?: '-' }}</td>
+                    </tr>
+                    @empty
+                    <tr>
+                        <td colspan="10" align="center" style="padding: 10px;">{{ $kelompok['emptyText'] }}</td>
+                    </tr>
+                    @endforelse
+                @endforeach
+            @endif
         </tbody>
         @if($targets->isNotEmpty())
         <tfoot>
-            <tr>
-                <td colspan="7" align="right"><strong>JUMLAH ANGKA KREDIT:</strong></td>
+            <tr style="background-color: #f8fafc;">
+                <td colspan="5" align="right"><strong>RATA-RATA &amp; JUMLAH SELURUH KEGIATAN ({{ $targets->count() }}):</strong></td>
+                <td align="center"><strong>{{ number_format($avgKuantitas, 2) }}%</strong></td>
+                <td align="center"><strong>{{ $isRealisasiDisetujui && $avgKualitas !== null ? number_format($avgKualitas, 2) . '%' : '-' }}</strong></td>
                 <td align="center"><strong>{{ number_format($totalAkTarget, 4) }}</strong></td>
                 <td align="center"><strong>{{ number_format($totalAkRealisasi, 4) }}</strong></td>
                 <td></td>
@@ -267,16 +264,24 @@
             </tr>
             @endforelse
         </tbody>
+        @if($kepatuhans->isNotEmpty())
+        <tfoot>
+            <tr style="background-color: #f8fafc;">
+                <td colspan="4" align="right"><strong>TOTAL RATA-RATA CAPAIAN KEPATUHAN ({{ $kepatuhans->count() }} Indikator):</strong></td>
+                <td align="center"><strong>{{ number_format($kepatuhanScore, 2) }}%</strong></td>
+            </tr>
+        </tfoot>
+        @endif
     </table>
 
     <!-- REKAPITULASI PERHITUNGAN CAPAIAN KINERJA PEGAWAI (CKP) SESUAI FORMULA BPS -->
     <div class="ckp-score-box">
         <table width="100%">
             <tr>
-                <td width="32%"><strong>1. Capaian Kuantitas (35%)</strong></td>
-                <td width="3%">:</td>
-                <td width="25%">{{ number_format($avgKuantitas, 2) }}% &times; 35% = <strong>{{ number_format($skorKuantitas, 2) }}</strong></td>
-                <td width="40%" rowspan="4" align="center" style="border-left: 1px solid #000; padding-left: 15px;">
+                <td style="width: 1%; white-space: nowrap; padding-right: 6px; vertical-align: top;"><strong>1. Capaian Kuantitas (35%)</strong></td>
+                <td style="width: 1%; white-space: nowrap; padding-right: 8px; vertical-align: top;">:</td>
+                <td style="vertical-align: top;">{{ number_format($avgKuantitas, 2) }}% &times; 35% = <strong>{{ number_format($skorKuantitas, 2) }}</strong></td>
+                <td width="35%" rowspan="4" align="center" style="border-left: 1px solid #000; padding-left: 15px;">
                     <div style="font-size: 11px; text-transform: uppercase; font-weight: bold;">NILAI CAPAIAN KINERJA PEGAWAI (CKP):</div>
                     @if($isRealisasiDisetujui && $totalCkpScore !== null)
                         <div style="font-size: 26px; font-weight: bold; color: #1e3a8a; margin: 4px 0;">
@@ -301,9 +306,9 @@
                 </td>
             </tr>
             <tr>
-                <td><strong>2. Capaian Kualitas (35%)</strong></td>
-                <td>:</td>
-                <td>
+                <td style="white-space: nowrap; padding-right: 6px; vertical-align: top;"><strong>2. Capaian Kualitas (35%)</strong></td>
+                <td style="white-space: nowrap; padding-right: 8px; vertical-align: top;">:</td>
+                <td style="vertical-align: top;">
                     @if($isRealisasiDisetujui && $avgKualitas !== null)
                         {{ number_format($avgKualitas, 2) }}% &times; 35% = <strong>{{ number_format($skorKualitas, 2) }}</strong>
                     @else
@@ -312,20 +317,19 @@
                 </td>
             </tr>
             <tr>
-                <td><strong>3. Beban Kerja (AK) (20%)</strong></td>
-                <td>:</td>
-                <td>
-                    @if(($totalAkTarget ?? 0) > 0)
-                        ({{ number_format($totalAkRealisasi, 4) }} / {{ number_format($totalAkTarget, 4) }}) &times; 20% = <strong>{{ number_format($skorBebanKerja, 2) }}</strong> <span style="font-size: 10px; color: #555;">(Skala maks: 20)</span>
-                    @else
-                        (0.0000 / 0.0000) &times; 20% = <strong>0.00</strong> <span style="font-size: 10px; color: #555;">(Skala maks: 20)</span>
-                    @endif
+                <td style="white-space: nowrap; padding-right: 6px; vertical-align: top;"><strong>3. Beban Kerja (AK) (20%)</strong></td>
+                <td style="white-space: nowrap; padding-right: 8px; vertical-align: top;">:</td>
+                <td style="vertical-align: top;">
+                    Total AK Realisasi: <strong>{{ number_format($totalAkRealisasi, 4) }}</strong>
+                    (Interval {{ $bebanKerjaInfo['label'] ?? '-' }} &bull; {{ $user->jabatanFungsional?->nama_jabatan ?? 'Default' }})
+                    = <strong>{{ number_format($skorBebanKerja, 2) }}</strong>
+                    <span style="font-size: 10px; color: #555;">(Skala maks: 20)</span>
                 </td>
             </tr>
             <tr>
-                <td><strong>4. Kepatuhan Pegawai (10%)</strong></td>
-                <td>:</td>
-                <td>Skor: {{ number_format($kepatuhanScore, 1) }}% &times; 10% = <strong>{{ number_format($skorKepatuhan, 2) }}</strong> <span style="font-size: 10px; color: #555;">(Skala maks: 10)</span></td>
+                <td style="white-space: nowrap; padding-right: 6px; vertical-align: top;"><strong>4. Kepatuhan Pegawai (10%)</strong></td>
+                <td style="white-space: nowrap; padding-right: 8px; vertical-align: top;">:</td>
+                <td style="vertical-align: top;">Skor: {{ number_format($kepatuhanScore, 1) }}% &times; 10% = <strong>{{ number_format($skorKepatuhan, 2) }}</strong> <span style="font-size: 10px; color: #555;">(Skala maks: 10)</span></td>
             </tr>
             <tr>
                 <td colspan="4" style="font-size: 10px; color: #555; padding-top: 6px; border-top: 1px dotted #ccc;">
@@ -350,12 +354,13 @@
                 <strong>{{ $user->nama_lengkap }}</strong><br>
                 NIP. {{ $user->nipbaru ?: $user->niplama }}
             </td>
+            @php $signPenilai = $ttdPenilai ?? $penilai; @endphp
             <td>
                 Kisaran, {{ $penilaian && $penilaian->tgl_disetujui_realisasi ? $penilaian->tgl_disetujui_realisasi->translatedFormat('d F Y') : date('t', mktime(0, 0, 0, $bulan, 1, $tahun)) . ' ' . $bulanNames[$bulan] . ' ' . $tahun }}<br>
                 Pejabat Penilai,
                 <div class="sign-space"></div>
-                <strong>{{ $penilai?->nama_lengkap ?? '.........................................' }}</strong><br>
-                NIP. {{ $penilai?->nipbaru ?: ($penilai?->niplama ?? '...........................') }}
+                <strong>{{ $signPenilai?->nama_lengkap ?? '.........................................' }}</strong><br>
+                NIP. {{ $signPenilai?->nipbaru ?: ($signPenilai?->niplama ?? '...........................') }}
             </td>
         </tr>
     </table>

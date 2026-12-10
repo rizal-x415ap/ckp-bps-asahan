@@ -31,9 +31,9 @@
                 @endforeach
             </select>
             <select name="tahun" onchange="this.form.submit()" class="bg-slate-50 text-slate-800 text-xs font-semibold rounded-lg px-3 py-2 border border-slate-200">
-                @for($y = date('Y') + 1; $y >= 2020; $y--)
+                @foreach(\App\Models\CkpTarget::getAvailableYears() as $y)
                     <option value="{{ $y }}" {{ $tahun == $y ? 'selected' : '' }}>{{ $y }}</option>
-                @endfor
+                @endforeach
             </select>
         </form>
     </div>

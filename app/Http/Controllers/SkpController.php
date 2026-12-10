@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\CkpTarget;
 use App\Models\MasterKegiatan;
 use App\Models\SkpTahunan;
 use App\Models\TimKerja;
@@ -20,8 +21,11 @@ class SkpController extends Controller
         // Daftar pilihan pegawai untuk Kepala, Kasi, dan Admin
         if ($user->isKasi()) {
             $subordinates = User::subordinatesFor($user)->orderBy('name', 'asc')->get();
-            // Kasi tetap dapat melihat dan membuat SKP untuk dirinya sendiri
+            // Kasi tetap dapat melihat dan membuat SKP untuk dirinya sendiri maupun anggotanya
             $allUsers = collect([$user])->merge($subordinates);
+            $filterPegawai = null;
+        } elseif ($user->isStaf()) {
+            $allUsers = collect([$user]);
             $filterPegawai = null;
         } else {
             // Admin dan Kepala
@@ -83,10 +87,20 @@ class SkpController extends Controller
 
         $targetUser->loadMissing(['pegawai.jabatanFungsional', 'pegawai.golongan']);
 
-        $skps = SkpTahunan::with(['masterKegiatan', 'approver'])
+        $skpsQuery = SkpTahunan::with(['timKerja', 'masterKegiatan', 'approver'])
             ->where('user_id', $targetUser->id)
-            ->where('tahun', $tahun)
-            ->get();
+            ->where('tahun', $tahun);
+
+        if ($user->isKasi() && $user->id !== $targetUser->id) {
+            $ledIds = CkpTarget::getLedTeamIdsForLeader($user);
+            if (empty($ledIds)) {
+                $skpsQuery->whereRaw('1 = 0');
+            } else {
+                $skpsQuery->whereIn('tim_kerja_id', $ledIds);
+            }
+        }
+
+        $skps = $skpsQuery->get();
 
         $sumAk = (float) $skps->sum(function ($s) {
             return $s->angka_kredit * $s->target_kuantitas;
@@ -113,12 +127,12 @@ class SkpController extends Controller
         $approvedAt = $skps->whereNotNull('approved_at')->first()?->approved_at;
         $catatanApproval = $skps->whereNotNull('catatan_approval')->first()?->catatan_approval;
 
-        // Cek apakah atasan (Kasi atau Kepala) sedang melihat SKP pegawai bawahan
+        // Cek apakah Kepala sedang melihat SKP pegawai yang belum diajukan/disetujui
         $isViewingSubordinate = ($user->id !== $targetUser->id);
         $hideDataForSupervisor = false;
 
-        if ($isViewingSubordinate && ($user->isKasi() || $user->isKepala())) {
-            // Sebelum staf mengajukan (status belum diajukan/disetujui), jangan munculkan datanya di halaman atasan
+        if ($isViewingSubordinate && $user->isKepala()) {
+            // Sebelum Ketua Tim mengajukan (status belum diajukan/disetujui), jangan munculkan datanya di halaman Kepala
             if (!in_array($skpStatus, ['diajukan', 'disetujui'])) {
                 $hideDataForSupervisor = true;
                 $skps = collect();
@@ -127,35 +141,49 @@ class SkpController extends Controller
         }
 
         // Siapa yang boleh menyetujui (Approve SKP)?
-        // Atasan hanya boleh menyetujui jika SKP sudah diajukan oleh pegawai dan data tidak disembunyikan
+        // Kepala BPS / Admin menyetujui SKP yang diajukan oleh Ketua Tim
         $canApprove = false;
         if (!$hideDataForSupervisor && $skps->isNotEmpty()) {
             if ($user->isAdmin() || $user->isKepala()) {
                 $canApprove = ($user->id !== $targetUser->id);
-            } elseif ($user->isKasi()) {
+            } elseif ($user->isKasi() && $user->id !== $targetUser->id) {
                 $canApprove = $user->canApproveOrEvaluate($targetUser);
             }
         }
 
         // Siapa yang boleh menambah / mengubah SKP?
-        // Pegawai pemilik SKP jika belum disetujui/diajukan, atau Atasan (Kepala / Admin) untuk membina target bawahan
+        // Anggota Tim (staf) hanya read-only; Ketua Tim mengisi SKP anggotanya & SKP dirinya sendiri
         $canAdd = false;
-        if ($user->id === $targetUser->id && !$user->isKepala() && $skpStatus !== 'disetujui' && $skpStatus !== 'diajukan') {
-            $canAdd = true;
+        if ($user->isStaf()) {
+            $canAdd = false;
+        } elseif ($user->isKasi()) {
+            if ($user->id === $targetUser->id) {
+                $canAdd = ($skpStatus !== 'disetujui' && $skpStatus !== 'diajukan');
+            } elseif ($user->canApproveOrEvaluate($targetUser)) {
+                $canAdd = true;
+            }
         } elseif (($user->isAdmin() || $user->isKepala()) && $skpStatus !== 'disetujui') {
             $canAdd = true;
         }
 
-        // Jenjang jabatan fungsional targetUser untuk auto-kalkulasi Angka Kredit resmi
-        $jenjangKode = $targetUser->jabatanFungsional?->kode;
+        // Daftar Tim Kerja untuk dipilih saat Ketua Tim / Kepala membuat SKP
+        if ($user->isKasi()) {
+            $assignableTeams = ($user->id === $targetUser->id)
+                ? CkpTarget::getLedTeamsForLeader($user)
+                : CkpTarget::getSharedLedTeamsWithMember($user, $targetUser);
+        } else {
+            $assignableTeams = TimKerja::active()
+                ->orderBy('urutan', 'asc')
+                ->orderBy('nama_tim', 'asc')
+                ->get();
+        }
 
-        // Ambil daftar Master Kegiatan yang sudah di-resolve Angka Kredit sesuai jenjang targetUser
-        $masterKegiatans = MasterKegiatan::orderBy('nama_kegiatan', 'asc')->get()->map(function ($keg) use ($jenjangKode) {
-            $keg->angka_kredit_jenjang = $keg->getAngkaKreditForJenjang($jenjangKode);
-            return $keg;
-        });
+        // Ambil daftar awal ringkas Master Kegiatan (maks 25 kegiatan)
+        // Pencarian penuh 4.500+ kegiatan dilakukan via AJAX agar halaman tetap ringan & cepat
+        $masterKegiatans = MasterKegiatan::searchForPicker('', $targetUser, (int) $tahun, 'skp', 25);
+        $totalMasterKegiatan = MasterKegiatan::count();
 
-        $arrayTahun = range(2017, max(2030, (int)date('Y') + 1));
+        $arrayTahun = CkpTarget::getAvailableYears();
 
         return view('skp.index', compact(
             'skps',
@@ -164,6 +192,7 @@ class SkpController extends Controller
             'allUsers',
             'arrayTahun',
             'masterKegiatans',
+            'totalMasterKegiatan',
             'sumAk',
             'skpStatus',
             'canApprove',
@@ -173,13 +202,18 @@ class SkpController extends Controller
             'catatanApproval',
             'pendingUserIds',
             'hideDataForSupervisor',
-            'filterPegawai'
+            'filterPegawai',
+            'assignableTeams'
         ));
     }
 
     public function store(Request $request)
     {
         $user = Auth::user();
+
+        if ($user->isStaf()) {
+            abort(403, 'Anggota Tim tidak dapat mengisi SKP sendiri. SKP ditetapkan oleh Ketua Tim.');
+        }
 
         $userId = $request->input('user_id', $user->id);
         $targetUser = User::find($userId) ?? $user;
@@ -189,18 +223,21 @@ class SkpController extends Controller
             return back()->with('error', 'Kepala BPS tidak menginput SKP individu di sistem ini.');
         }
 
-        // Pegawai menyusun SKP masing-masing sebelum diajukan ke atasan, atau ditambahkan langsung oleh Atasan (Kepala / Admin)
-        if ($user->id !== $targetUser->id && !$user->isAdmin() && !$user->isKepala()) {
-            return back()->with('error', 'Pegawai menyusun SKP masing-masing sebelum diajukan ke atasan.');
+        $isKasiForMember = $user->isKasi() && $user->id !== $targetUser->id;
+        if ($user->id !== $targetUser->id && !$user->isAdmin() && !$user->isKepala() && !($isKasiForMember && $user->canApproveOrEvaluate($targetUser))) {
+            abort(403, 'Anda tidak memiliki hak akses untuk mengisi SKP pegawai ini.');
         }
 
-        $isApproved = SkpTahunan::where('user_id', $targetUser->id)->where('tahun', $request->tahun)->where('status', 'disetujui')->exists();
-        if ($isApproved) {
-            return back()->with('error', 'SKP tahun ' . $request->tahun . ' telah disetujui. Batalkan persetujuan terlebih dahulu sebelum menambah butir baru.');
+        if (!$isKasiForMember) {
+            $isApproved = SkpTahunan::where('user_id', $targetUser->id)->where('tahun', $request->tahun)->where('status', 'disetujui')->exists();
+            if ($isApproved) {
+                return back()->with('error', 'SKP tahun ' . $request->tahun . ' telah disetujui. Batalkan persetujuan terlebih dahulu sebelum menambah butir baru.');
+            }
         }
 
         $request->validate([
             'tahun' => 'required|integer',
+            'tim_kerja_id' => 'nullable|integer|exists:tim_kerjas,id',
             'target_kuantitas' => 'required|numeric|min:0.01',
             'target_kualitas' => 'required|numeric|min:0|max:100',
             'target_waktu' => 'required|integer|min:1|max:12',
@@ -213,6 +250,26 @@ class SkpController extends Controller
             'kode_kegiatan' => 'nullable|string|max:50',
             'tgl_skp' => 'nullable|date',
         ]);
+
+        // Tentukan tim_kerja_id & validasi kepemilikan tim untuk Ketua Tim
+        $timKerjaId = null;
+        if ($user->isKasi()) {
+            $ledIds = CkpTarget::getLedTeamIdsForLeader($user);
+            if ($request->filled('tim_kerja_id')) {
+                $reqTimId = (int) $request->input('tim_kerja_id');
+                if (!in_array($reqTimId, $ledIds, true)) {
+                    abort(403, 'Anda hanya berhak menetapkan SKP untuk Tim Kerja yang Anda pimpin.');
+                }
+                $timKerjaId = $reqTimId;
+            } else {
+                $sharedTeams = ($targetUser->id === $user->id)
+                    ? CkpTarget::getLedTeamsForLeader($user)
+                    : CkpTarget::getSharedLedTeamsWithMember($user, $targetUser);
+                $timKerjaId = $sharedTeams->first()?->id ? (int) $sharedTeams->first()->id : ($ledIds[0] ?? null);
+            }
+        } else {
+            $timKerjaId = $request->filled('tim_kerja_id') ? (int) $request->input('tim_kerja_id') : null;
+        }
 
         $kegiatan = $request->kegiatan_tugas_jabatan;
         $satuan = $request->satuan_kuantitas ?: 'Dokumen';
@@ -236,6 +293,8 @@ class SkpController extends Controller
         SkpTahunan::create([
             'user_id' => $targetUser->id,
             'tahun' => $request->tahun,
+            'tim_kerja_id' => $timKerjaId,
+            'created_by' => $user->id,
             'master_kegiatan_id' => $request->master_kegiatan_id,
             'kode_kegiatan' => $kode,
             'kegiatan_tugas_jabatan' => $kegiatan,
@@ -247,7 +306,9 @@ class SkpController extends Controller
             'satuan_waktu' => $request->input('satuan_waktu', 'Bulan'),
             'target_biaya' => $request->input('target_biaya', 0),
             'tgl_skp' => $tglSkp,
-            'status' => 'draft',
+            'status' => $isKasiForMember ? 'disetujui' : 'draft',
+            'approved_by' => $isKasiForMember ? $user->id : null,
+            'approved_at' => $isKasiForMember ? now() : null,
         ]);
 
         return back()->with('success', 'Sasaran Kinerja Pegawai (SKP) tahunan berhasil ditambahkan.');
@@ -257,11 +318,22 @@ class SkpController extends Controller
     {
         $user = Auth::user();
 
-        if ($user->id !== $skp->user_id && !$user->isAdmin() && !$user->isKepala()) {
+        if ($user->isStaf()) {
+            abort(403, 'Anggota Tim tidak dapat mengubah butir SKP.');
+        }
+
+        if ($user->isKasi()) {
+            $isOwnEditable = ((int) $skp->user_id === (int) $user->id && $skp->status !== 'disetujui');
+            $ledIds = CkpTarget::getLedTeamIdsForLeader($user);
+            $isLedMemberItem = ($skp->tim_kerja_id !== null && in_array((int) $skp->tim_kerja_id, $ledIds, true));
+            if (!$isOwnEditable && !$isLedMemberItem) {
+                abort(403, 'Anda tidak berhak mengubah butir SKP ini.');
+            }
+        } elseif (!$user->isAdmin() && !$user->isKepala()) {
             abort(403, 'Anda tidak berhak mengubah butir SKP pegawai lain.');
         }
 
-        if ($skp->status === 'disetujui') {
+        if ($skp->status === 'disetujui' && !($user->isKasi() && (int) $skp->user_id !== (int) $user->id)) {
             return back()->with('error', 'Item SKP ini sudah disetujui dan tidak dapat diubah.');
         }
 
@@ -296,11 +368,22 @@ class SkpController extends Controller
     {
         $user = Auth::user();
 
-        if ($user->id !== $skp->user_id && !$user->isAdmin() && !$user->isKepala()) {
+        if ($user->isStaf()) {
+            abort(403, 'Anggota Tim tidak dapat menghapus butir SKP.');
+        }
+
+        if ($user->isKasi()) {
+            $isOwnEditable = ((int) $skp->user_id === (int) $user->id && $skp->status !== 'disetujui');
+            $ledIds = CkpTarget::getLedTeamIdsForLeader($user);
+            $isLedMemberItem = ($skp->tim_kerja_id !== null && in_array((int) $skp->tim_kerja_id, $ledIds, true));
+            if (!$isOwnEditable && !$isLedMemberItem) {
+                abort(403, 'Anda tidak berhak menghapus butir SKP ini.');
+            }
+        } elseif (!$user->isAdmin() && !$user->isKepala()) {
             abort(403, 'Anda tidak berhak menghapus butir SKP pegawai lain.');
         }
 
-        if ($skp->status === 'disetujui') {
+        if ($skp->status === 'disetujui' && !($user->isKasi() && (int) $skp->user_id !== (int) $user->id)) {
             return back()->with('error', 'Item SKP ini sudah disetujui dan tidak dapat dihapus.');
         }
 
@@ -309,11 +392,15 @@ class SkpController extends Controller
     }
 
     /**
-     * Staf mengajukan SKP Tahunan ke Atasan Penilai
+     * Ketua Tim mengajukan SKP Tahunannya sendiri ke Kepala BPS
      */
     public function ajukan(Request $request)
     {
         $user = Auth::user();
+
+        if ($user->isStaf()) {
+            abort(403, 'Anggota Tim tidak dapat mengajukan SKP.');
+        }
         $tahun = (int) $request->input('tahun', date('Y'));
 
         $count = SkpTahunan::where('user_id', $user->id)

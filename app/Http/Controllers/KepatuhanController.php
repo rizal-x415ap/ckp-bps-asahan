@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\CkpKepatuhan;
 use App\Models\CkpPenilaian;
 use App\Models\CkpTarget;
+use App\Models\MasterBebanKerja;
 use App\Models\MasterKepatuhan;
 use App\Models\TimKerja;
 use App\Models\User;
@@ -16,21 +17,28 @@ class KepatuhanController extends Controller
     public function index(Request $request)
     {
         $user = Auth::user();
+        if (!$user->canAccessKepatuhan()) {
+            abort(403, 'Maaf, Anda tidak memiliki hak akses untuk membuka halaman Penilaian Kepatuhan.');
+        }
+
         $bulan = (int) $request->input('bulan', date('n'));
         $tahun = (int) $request->input('tahun', date('Y'));
 
-        // Filter pegawai untuk role kepala: default auto-select 'kasi' (Kepala Tim)
+        // Filter pegawai untuk yang berhak menilai seluruh pegawai: default 'kasi' untuk Kepala, 'semua' untuk Admin & petugas khusus
         $filterPegawai = $request->input('filter_pegawai', $user->isKepala() ? 'kasi' : 'semua');
 
         $query = User::whereHas('pegawai')
-            ->where('id', '!=', $user->id)
             ->orderBy('name', 'asc');
 
-        if ($user->isKasi()) {
+        if (!$user->can_assess_kepatuhan) {
+            $query->where('id', '!=', $user->id);
+        }
+
+        if (!$user->canAssessAllKepatuhan()) {
             $query->where('role', '!=', 'kepala');
             $filterPegawai = null;
         } else {
-            // Admin dan Kepala
+            // Admin, Kepala, atau Pengguna yang diberi akses Penilai Kepatuhan Seluruh Pegawai
             if ($filterPegawai === 'kasi') {
                 $ketuaIds = TimKerja::whereNotNull('ketua_id')->pluck('ketua_id')->filter()->all();
                 $query->where(function ($q) use ($ketuaIds) {
@@ -57,26 +65,9 @@ class KepatuhanController extends Controller
             $targetUser = $subordinats->first() ?? $user;
         }
 
-        $masterKepatuhans = MasterKepatuhan::all();
-
         // Pastikan entri bulanan dibuat jika belum ada
         if ($targetUser && $targetUser->id) {
-            foreach ($masterKepatuhans as $mk) {
-                CkpKepatuhan::firstOrCreate(
-                    [
-                        'user_id' => $targetUser->id,
-                        'master_kepatuhan_id' => $mk->id,
-                        'bulan' => $bulan,
-                        'tahun' => $tahun,
-                    ],
-                    [
-                        'target' => 20,
-                        'realisasi' => 0,
-                        'status' => '0',
-                        'creator_id' => $user->id,
-                    ]
-                );
-            }
+            CkpKepatuhan::ensureDefaultsForUser($targetUser->id, (int) $bulan, (int) $tahun, $user->id);
         }
 
         $kepatuhans = CkpKepatuhan::where('user_id', $targetUser->id)
@@ -90,7 +81,7 @@ class KepatuhanController extends Controller
             5 => 'Mei', 6 => 'Juni', 7 => 'Juli', 8 => 'Agustus',
             9 => 'September', 10 => 'Oktober', 11 => 'November', 12 => 'Desember'
         ];
-        $arrayTahun = range(2017, max(2030, (int)date('Y') + 1));
+        $arrayTahun = CkpTarget::getAvailableYears();
 
         return view('kepatuhan.index', compact(
             'kepatuhans',
@@ -107,7 +98,18 @@ class KepatuhanController extends Controller
     public function storeOrUpdate(Request $request)
     {
         $user = Auth::user();
+        if (!$user->canAccessKepatuhan()) {
+            abort(403, 'Maaf, Anda tidak memiliki hak akses untuk menilai kepatuhan.');
+        }
+
         $targetUserId = (int) $request->input('user_id');
+        if ($targetUserId > 0) {
+            $targetUserObj = User::find($targetUserId);
+            if ($targetUserObj && !$user->canAssessKepatuhanFor($targetUserObj)) {
+                abort(403, 'Anda tidak memiliki hak akses untuk menilai kepatuhan pegawai ini.');
+            }
+        }
+
         $bulan = (int) $request->input('bulan', date('n'));
         $tahun = (int) $request->input('tahun', date('Y'));
         $items = $request->input('items', []);
@@ -119,6 +121,11 @@ class KepatuhanController extends Controller
         foreach ($items as $id => $data) {
             $kepatuhan = CkpKepatuhan::find($id);
             if ($kepatuhan) {
+                $ownerUser = User::find($kepatuhan->user_id);
+                if (!$ownerUser || !$user->canAssessKepatuhanFor($ownerUser)) {
+                    abort(403, 'Anda tidak memiliki hak akses untuk menilai kepatuhan pegawai ini.');
+                }
+
                 $kepatuhan->update([
                     'target' => (int) ($data['target'] ?? $kepatuhan->target),
                     'realisasi' => (int) ($data['realisasi'] ?? $kepatuhan->realisasi),
@@ -193,10 +200,8 @@ class KepatuhanController extends Controller
                 $avgQty = count($persenQty) > 0 ? (array_sum($persenQty) / count($persenQty)) : 0.0;
                 $avgKual = (float) $penilaian->rata_kualitas;
 
-                // Beban Kerja Proporsional (Maksimal 20 Poin): (Total AK Realisasi / Total AK Target) * 20
-                $bebanKerja = $totalAkTarget > 0 
-                    ? round(min(20.0, max(0.0, ($totalAkRiil / $totalAkTarget) * 20.0)), 2) 
-                    : 0.0;
+                // Beban Kerja (AK) (Maksimal 20 Poin) berdasarkan interval per Jabatan Fungsional
+                $bebanKerja = MasterBebanKerja::hitungPoin((float) $totalAkRiil, $penilaian->user?->jabatan_fungsional_id);
 
                 $kepatuhanPoin = 0.10 * $avgKepatuhan;
                 $penilaian->capaian_kinerja = round((0.35 * $avgQty) + (0.35 * $avgKual) + $bebanKerja + $kepatuhanPoin, 2);

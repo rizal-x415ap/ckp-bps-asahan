@@ -6,6 +6,7 @@ use App\Models\CkpKepatuhan;
 use App\Models\CkpPenilaian;
 use App\Models\CkpRealisasi;
 use App\Models\CkpTarget;
+use App\Models\MasterBebanKerja;
 use App\Models\MasterKepatuhan;
 use App\Models\PerilakuKerja;
 use App\Models\SkpTahunan;
@@ -35,19 +36,29 @@ class CkpCetakController extends Controller
             ->orderBy('id', 'asc')
             ->get();
 
+        $kegiatanUtama = $targets->filter(fn($t) => $t->jenis === 'utama')->values();
+        $kegiatanTambahan = $targets->filter(fn($t) => $t->jenis === 'tambahan')->values();
+
         $penilaian = CkpPenilaian::where('user_id', $user->id)
             ->where('bulan', $bulan)
             ->where('tahun', $tahun)
             ->first();
 
-        $penilai = $this->resolvePenilai($user, $penilaian);
+        $penilaiDisplay = CkpTarget::getPenilaiDisplayData($user, $bulan, $tahun);
+        $assessors = $penilaiDisplay['assessors'];
+        $ttdPenilai = $penilaiDisplay['ttd_penilai'];
+        $penilai = $ttdPenilai ?: $this->resolvePenilai($user, $penilaian);
         $totalAk = $targets->sum('angka_kredit');
         $bulanNames = $this->bulanNames;
 
         return view('ckp.cetak.target', compact(
             'user',
             'penilai',
+            'assessors',
+            'ttdPenilai',
             'targets',
+            'kegiatanUtama',
+            'kegiatanTambahan',
             'penilaian',
             'bulan',
             'tahun',
@@ -64,12 +75,17 @@ class CkpCetakController extends Controller
         $bulan = (int) $bulan;
         $tahun = (int) $tahun;
 
+        CkpTarget::syncLeaderTargetsForUser($user->id, $bulan, $tahun);
+
         $targets = CkpTarget::where('user_id', $user->id)
             ->where('bulan', $bulan)
             ->where('tahun', $tahun)
             ->with(['masterKegiatan', 'realisasi'])
             ->orderBy('id', 'asc')
             ->get();
+
+        $kegiatanUtama = $targets->filter(fn($t) => $t->jenis === 'utama')->values();
+        $kegiatanTambahan = $targets->filter(fn($t) => $t->jenis === 'tambahan')->values();
 
         $kepatuhans = CkpKepatuhan::where('user_id', $user->id)
             ->where('bulan', $bulan)
@@ -79,22 +95,7 @@ class CkpCetakController extends Controller
 
         // Inisialisasi kepatuhan default jika belum pernah dibuat
         if ($kepatuhans->isEmpty()) {
-            $masterKepatuhans = MasterKepatuhan::all();
-            foreach ($masterKepatuhans as $mk) {
-                CkpKepatuhan::firstOrCreate(
-                    [
-                        'user_id' => $user->id,
-                        'bulan' => $bulan,
-                        'tahun' => $tahun,
-                        'master_kepatuhan_id' => $mk->id
-                    ],
-                    [
-                        'target' => 20,
-                        'realisasi' => 0,
-                        'status' => '0'
-                    ]
-                );
-            }
+            CkpKepatuhan::ensureDefaultsForUser($user->id, (int) $bulan, (int) $tahun);
             $kepatuhans = CkpKepatuhan::where('user_id', $user->id)
                 ->where('bulan', $bulan)
                 ->where('tahun', $tahun)
@@ -144,10 +145,9 @@ class CkpCetakController extends Controller
         $avgKuantitas = count($persenKuantitasList) > 0 ? (array_sum($persenKuantitasList) / count($persenKuantitasList)) : 0.0;
         $avgKualitas = $penilaian ? (float)$penilaian->rata_kualitas : (count($kualitasList) > 0 ? (array_sum($kualitasList) / count($kualitasList)) : 100.0);
 
-        // Beban Kerja Proporsional (Maksimal 20 Poin): (Total AK Realisasi / Total AK Target) * 20
-        $bebanKerjaPoin = $totalAkTarget > 0 
-            ? round(min(20.0, max(0.0, ($totalAkRealisasi / $totalAkTarget) * 20.0)), 2) 
-            : 0.0;
+        // Beban Kerja (AK) (Maksimal 20 Poin) berdasarkan interval per Jabatan Fungsional
+        $bebanKerjaInfo = MasterBebanKerja::describeMatch((float) $totalAkRealisasi, $user->jabatan_fungsional_id);
+        $bebanKerjaPoin = $bebanKerjaInfo['poin'];
 
         // Kepatuhan (poin 0 - 100)
         $kepatuhanScore = 100.0;
@@ -180,13 +180,20 @@ class CkpCetakController extends Controller
             }
         }
 
-        $penilai = $this->resolvePenilai($user, $penilaian);
+        $penilaiDisplay = CkpTarget::getPenilaiDisplayData($user, $bulan, $tahun);
+        $assessors = $penilaiDisplay['assessors'];
+        $ttdPenilai = $penilaiDisplay['ttd_penilai'];
+        $penilai = $ttdPenilai ?: $this->resolvePenilai($user, $penilaian);
         $bulanNames = $this->bulanNames;
 
         return view('ckp.cetak.realisasi', compact(
             'user',
             'penilai',
+            'assessors',
+            'ttdPenilai',
             'targets',
+            'kegiatanUtama',
+            'kegiatanTambahan',
             'kepatuhans',
             'penilaian',
             'bulan',
@@ -200,6 +207,7 @@ class CkpCetakController extends Controller
             'skorKuantitas',
             'skorKualitas',
             'bebanKerjaPoin',
+            'bebanKerjaInfo',
             'skorBebanKerja',
             'kepatuhanScore',
             'skorKepatuhan',
@@ -215,6 +223,8 @@ class CkpCetakController extends Controller
         $bulan = (int) $bulan;
         $tahun = (int) $tahun;
 
+        CkpTarget::syncLeaderTargetsForUser($user->id, $bulan, $tahun);
+
         $targets = CkpTarget::where('user_id', $user->id)
             ->where('bulan', $bulan)
             ->where('tahun', $tahun)
@@ -222,8 +232,8 @@ class CkpCetakController extends Controller
             ->orderBy('id', 'asc')
             ->get();
 
-        $kegiatanUtama = $targets->filter(fn($t) => $t->jenis === 'utama');
-        $kegiatanTambahan = $targets->filter(fn($t) => $t->jenis === 'tambahan');
+        $kegiatanUtama = $targets->filter(fn($t) => $t->jenis === 'utama')->values();
+        $kegiatanTambahan = $targets->filter(fn($t) => $t->jenis === 'tambahan')->values();
 
         $kepatuhans = CkpKepatuhan::where('user_id', $user->id)
             ->where('bulan', $bulan)
@@ -233,22 +243,7 @@ class CkpCetakController extends Controller
 
         // Inisialisasi kepatuhan default jika belum pernah dibuat
         if ($kepatuhans->isEmpty()) {
-            $masterKepatuhans = MasterKepatuhan::all();
-            foreach ($masterKepatuhans as $mk) {
-                CkpKepatuhan::firstOrCreate(
-                    [
-                        'user_id' => $user->id,
-                        'bulan' => $bulan,
-                        'tahun' => $tahun,
-                        'master_kepatuhan_id' => $mk->id
-                    ],
-                    [
-                        'target' => 20,
-                        'realisasi' => 0,
-                        'status' => '0'
-                    ]
-                );
-            }
+            CkpKepatuhan::ensureDefaultsForUser($user->id, (int) $bulan, (int) $tahun);
             $kepatuhans = CkpKepatuhan::where('user_id', $user->id)
                 ->where('bulan', $bulan)
                 ->where('tahun', $tahun)
@@ -298,10 +293,9 @@ class CkpCetakController extends Controller
         $avgKuantitas = count($persenKuantitasList) > 0 ? (array_sum($persenKuantitasList) / count($persenKuantitasList)) : 0.0;
         $avgKualitas = $penilaian ? (float)$penilaian->rata_kualitas : (count($kualitasList) > 0 ? (array_sum($kualitasList) / count($kualitasList)) : 100.0);
 
-        // Beban Kerja Proporsional (Maksimal 20 Poin): (Total AK Realisasi / Total AK Target) * 20
-        $bebanKerjaPoin = $totalAkTarget > 0 
-            ? round(min(20.0, max(0.0, ($totalAkRealisasi / $totalAkTarget) * 20.0)), 2) 
-            : 0.0;
+        // Beban Kerja (AK) (Maksimal 20 Poin) berdasarkan interval per Jabatan Fungsional
+        $bebanKerjaInfo = MasterBebanKerja::describeMatch((float) $totalAkRealisasi, $user->jabatan_fungsional_id);
+        $bebanKerjaPoin = $bebanKerjaInfo['poin'];
 
         // Kepatuhan (poin 0 - 100)
         $kepatuhanScore = 100.0;
@@ -334,12 +328,17 @@ class CkpCetakController extends Controller
             }
         }
 
-        $penilai = $this->resolvePenilai($user, $penilaian);
+        $penilaiDisplay = CkpTarget::getPenilaiDisplayData($user, $bulan, $tahun);
+        $assessors = $penilaiDisplay['assessors'];
+        $ttdPenilai = $penilaiDisplay['ttd_penilai'];
+        $penilai = $ttdPenilai ?: $this->resolvePenilai($user, $penilaian);
         $bulanNames = $this->bulanNames;
 
         return view('ckp.cetak.ckp', compact(
             'user',
             'penilai',
+            'assessors',
+            'ttdPenilai',
             'kegiatanUtama',
             'kegiatanTambahan',
             'kepatuhans',
@@ -353,6 +352,7 @@ class CkpCetakController extends Controller
             'totalAkTarget',
             'totalAkRealisasi',
             'bebanKerjaPoin',
+            'bebanKerjaInfo',
             'skorBebanKerja',
             'kepatuhanScore',
             'skorKuantitas',
@@ -677,7 +677,7 @@ class CkpCetakController extends Controller
             return User::where('role', 'kepala')->first() ?: $user;
         }
 
-        // Staf / KSK: cari ketua tim dari tim kerja (pivot multi-tim atau legacy tim_kerja)
+        // Anggota Tim: cari ketua tim dari tim kerja (pivot multi-tim atau legacy tim_kerja)
         if ($user->pegawai) {
             $primaryTeam = $user->pegawai->timKerjas()->whereNotNull('ketua_id')->first();
             if ($primaryTeam && $primaryTeam->ketua_id) {

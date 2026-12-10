@@ -3,6 +3,11 @@
 @section('title', 'Sasaran Kinerja Pegawai (SKP)')
 
 @section('content')
+<script>
+    window.__skpMasterInit = @json($masterKegiatans);
+</script>
+@include('partials.master_kegiatan_picker_js')
+
 <div class="space-y-6" 
      x-data="{
         modalTambah: false,
@@ -20,10 +25,25 @@
             satuan_waktu: 'Bulan',
             target_biaya: 0
         },
-        masterKegiatans: {{ json_encode($masterKegiatans) }},
+        masterKegiatans: window.__skpMasterInit || [],
+        masterInitialList: window.__skpMasterInit || [],
+        masterTotalCount: {{ (int) ($totalMasterKegiatan ?? 0) }},
+        masterLoading: false,
+        masterSearchTimer: null,
+        masterAbortController: null,
         masterSearch: '',
         masterSearchOpen: false,
         selectedMaster: null,
+        init() {
+            this.$watch('modalTambah', (val) => {
+                if (val) {
+                    this.masterSearch = '';
+                    this.masterKegiatans = this.masterInitialList;
+                    this.masterLoading = false;
+                    this.masterSearchOpen = false;
+                }
+            });
+        },
         selectMasterKegiatan(keg) {
             if (keg) {
                 this.selectedMaster = keg;
@@ -31,7 +51,7 @@
                 this.$refs.satuanInput.value = keg.satuan || 'Dokumen';
                 this.$refs.akInput.value = parseFloat(keg.angka_kredit_jenjang || 0).toFixed(4);
                 this.$refs.kodeInput.value = keg.kode_kegiatan || '';
-                this.$refs.masterIdInput.value = keg.id;
+                this.$refs.masterIdInput.value = keg.id || '';
             } else {
                 this.selectedMaster = null;
                 this.$refs.uraianInput.value = '';
@@ -42,14 +62,45 @@
             }
             this.masterSearchOpen = false;
         },
+        onMasterSearchInput() {
+            clearTimeout(this.masterSearchTimer);
+            const q = (this.masterSearch || '').trim();
+            if (!q) {
+                if (this.masterAbortController) this.masterAbortController.abort();
+                this.masterKegiatans = this.masterInitialList;
+                this.masterLoading = false;
+                return;
+            }
+            this.masterLoading = true;
+            this.masterSearchTimer = setTimeout(() => this.searchMasterRemote(q), 250);
+        },
+        async searchMasterRemote(q) {
+            if (this.masterAbortController) this.masterAbortController.abort();
+            const controller = new AbortController();
+            this.masterAbortController = controller;
+            try {
+                const data = await window.fetchMasterKegiatanList({
+                    url: '{{ route('master.kegiatan.search') }}',
+                    q,
+                    userId: '{{ $targetUser->id }}',
+                    tahun: '{{ $tahun }}',
+                    context: 'skp',
+                    limit: 30,
+                    signal: controller.signal
+                });
+                this.masterKegiatans = data.items || [];
+            } catch (err) {
+                if (err.name !== 'AbortError') {
+                    console.error(err);
+                }
+            } finally {
+                if (this.masterAbortController === controller) {
+                    this.masterLoading = false;
+                }
+            }
+        },
         get filteredMasterKegiatans() {
-            const q = (this.masterSearch || '').toLowerCase().trim();
-            if (!q) return this.masterKegiatans;
-            return this.masterKegiatans.filter(k => 
-                (k.nama_kegiatan && k.nama_kegiatan.toLowerCase().includes(q)) ||
-                (k.kode_kegiatan && k.kode_kegiatan.toLowerCase().includes(q)) ||
-                (k.satuan && k.satuan.toLowerCase().includes(q))
-            );
+            return this.masterKegiatans;
         },
         openEditModal(item) {
             this.editItem = { ...item };
@@ -77,8 +128,8 @@
                     </label>
                     <select name="filter_pegawai" id="filter_pegawai" onchange="this.form.submit()" 
                             class="py-1.5 pl-3 pr-8 text-xs font-bold text-slate-800 bg-white border-0 focus:ring-0 cursor-pointer hover:bg-slate-50/60 transition-colors">
-                        <option value="kasi" {{ ($filterPegawai ?? '') === 'kasi' ? 'selected' : '' }}>Kepala Tim (Kasi)</option>
-                        <option value="staf" {{ ($filterPegawai ?? '') === 'staf' ? 'selected' : '' }}>Staf Pegawai</option>
+                        <option value="kasi" {{ ($filterPegawai ?? '') === 'kasi' ? 'selected' : '' }}>Ketua Tim</option>
+                        <option value="staf" {{ ($filterPegawai ?? '') === 'staf' ? 'selected' : '' }}>Anggota Tim</option>
                         <option value="semua" {{ ($filterPegawai ?? '') === 'semua' ? 'selected' : '' }}>Seluruh Pegawai</option>
                     </select>
                 </div>
@@ -209,8 +260,8 @@
         </div>
 
         <div class="flex flex-wrap items-center gap-2">
-            <!-- Tombol Ajukan SKP (Untuk Pegawai Pemilik SKP jika masih draft/ditolak) -->
-            @if(auth()->id() === $targetUser->id && ($skpStatus === 'draft' || $skpStatus === 'ditolak') && $skps->isNotEmpty())
+            <!-- Tombol Ajukan SKP (Hanya untuk Ketua Tim / Pemilik SKP non-Anggota jika masih draft/ditolak) -->
+            @if(!auth()->user()->isStaf() && auth()->id() === $targetUser->id && ($skpStatus === 'draft' || $skpStatus === 'ditolak') && $skps->isNotEmpty())
                 <form method="POST" action="{{ route('skp.ajukan') }}" onsubmit="return confirm('Ajukan target SKP tahun {{ $tahun }} ke Atasan Penilai?')">
                     @csrf
                     <input type="hidden" name="tahun" value="{{ $tahun }}">
@@ -355,9 +406,16 @@
                         <td class="py-3 px-3 text-center text-slate-500 border-r border-slate-100 print:border-slate-300">{{ $idx + 1 }}</td>
                         <td class="py-3 px-4 font-semibold text-slate-800 border-r border-slate-100 print:border-slate-300">
                             <div>{{ $s->kegiatan_tugas_jabatan }}</div>
-                            @if($s->masterKegiatan)
-                                <span class="text-[10px] text-blue-600 print:hidden">ID Master: #{{ $s->master_kegiatan_id }}</span>
-                            @endif
+                            <div class="flex flex-wrap items-center gap-1.5 mt-0.5 print:hidden">
+                                @if($s->timKerja)
+                                    <span class="inline-flex px-1.5 py-0.5 rounded-full text-[9px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200/80">
+                                        Tim: {{ $s->timKerja->singkatan ?: $s->timKerja->nama_tim }}
+                                    </span>
+                                @endif
+                                @if($s->masterKegiatan)
+                                    <span class="text-[10px] text-blue-600">ID Master: #{{ $s->master_kegiatan_id }}</span>
+                                @endif
+                            </div>
                         </td>
                         <td class="py-3 px-3 text-center text-slate-600 font-mono text-[11px] border-r border-slate-100 print:border-slate-300">
                             {{ $s->kode_kegiatan_display }}
@@ -454,7 +512,7 @@
         <div class="text-center">
             <p class="font-medium text-slate-700">Pejabat Penilai,</p>
             <div class="h-20"></div>
-            <p class="font-bold text-slate-900 underline">{{ auth()->user()->isStaf() ? 'Kepala Seksi / Kasubbag TU' : 'Kepala BPS Kabupaten Asahan' }}</p>
+            <p class="font-bold text-slate-900 underline">{{ auth()->user()->isStaf() ? 'Ketua Tim' : 'Kepala BPS Kabupaten Asahan' }}</p>
             <p class="text-slate-600">NIP. .................................................</p>
         </div>
         <div class="text-center">
@@ -483,6 +541,27 @@
                 <input type="hidden" name="tahun" value="{{ $tahun }}">
                 <input type="hidden" name="master_kegiatan_id" x-ref="masterIdInput" value="">
 
+                @if(isset($assignableTeams) && $assignableTeams->count() > 1)
+                <div>
+                    <label class="block font-semibold text-slate-700 mb-1">Tim Kerja Pemberi SKP {{ auth()->user()->isKasi() ? '*' : '(Opsional)' }}</label>
+                    <select name="tim_kerja_id" {{ auth()->user()->isKasi() ? 'required' : '' }}
+                            class="w-full rounded-xl border border-slate-300 text-xs py-2 px-3 bg-white focus:ring-2 focus:ring-blue-500">
+                        @if(!auth()->user()->isKasi())
+                            <option value="">-- Lintas Tim / Umum --</option>
+                        @endif
+                        @foreach($assignableTeams as $at)
+                            <option value="{{ $at->id }}">{{ $at->nama_tim }}{{ $at->singkatan ? ' (' . $at->singkatan . ')' : '' }}</option>
+                        @endforeach
+                    </select>
+                </div>
+                @elseif(isset($assignableTeams) && $assignableTeams->count() === 1)
+                <input type="hidden" name="tim_kerja_id" value="{{ $assignableTeams->first()->id }}">
+                <div class="px-3 py-2 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 flex items-center justify-between">
+                    <span>Tim Kerja Pemberi SKP:</span>
+                    <strong>{{ $assignableTeams->first()->nama_tim }}{{ $assignableTeams->first()->singkatan ? ' (' . $assignableTeams->first()->singkatan . ')' : '' }}</strong>
+                </div>
+                @endif
+
                 <!-- 1. Pilihan Master Kegiatan Searchable -->
                 <div>
                     <label class="block font-semibold text-slate-700 mb-1">Pilih dari Master Kegiatan (Otomatis Isi)</label>
@@ -508,10 +587,16 @@
                              x-cloak>
                             <input type="text" 
                                    x-model="masterSearch" 
+                                   @input="onMasterSearchInput()"
                                    placeholder="Ketik nama kegiatan / kode..." 
                                    class="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs focus:ring-2 focus:ring-blue-500 focus:bg-white">
+                            <div class="px-1 text-[11px] text-slate-400 flex items-center justify-between">
+                                <span x-show="masterLoading" class="text-blue-600 font-semibold">Mencari kegiatan...</span>
+                                <span x-show="!masterLoading && !(masterSearch || '').trim()" x-text="'Menampilkan ' + filteredMasterKegiatans.length + ' kegiatan awal dari ' + masterTotalCount + ' total. Ketik untuk mencari.'"></span>
+                                <span x-show="!masterLoading && (masterSearch || '').trim()" x-text="'Menampilkan ' + filteredMasterKegiatans.length + ' hasil teratas.'"></span>
+                            </div>
                             <div class="overflow-y-auto flex-1 divide-y divide-slate-100 max-h-56">
-                                <template x-for="keg in filteredMasterKegiatans" :key="keg.id">
+                                <template x-for="keg in filteredMasterKegiatans" :key="keg.uid || ('mk-' + keg.id)">
                                     <button type="button" 
                                             @click="selectMasterKegiatan(keg)" 
                                             class="w-full text-left p-2.5 hover:bg-blue-50/60 rounded-xl transition-colors">

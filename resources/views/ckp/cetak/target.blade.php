@@ -128,34 +128,8 @@
                     </tr>
                 </table>
             </td>
-            <td width="50%">
-                <table width="100%">
-                    <tr>
-                        <td width="35%"><strong>Pejabat Penilai</strong></td>
-                        <td width="5%">:</td>
-                        <td>{{ $penilai?->nama_lengkap ?? '-' }}</td>
-                    </tr>
-                    <tr>
-                        <td>NIP</td>
-                        <td>:</td>
-                        <td>{{ $penilai?->nipbaru ?: ($penilai?->niplama ?? '-') }}</td>
-                    </tr>
-                    <tr>
-                        <td>Pangkat/Golongan</td>
-                        <td>:</td>
-                        <td>{{ $penilai?->golongan?->pangkat ?? '-' }} / {{ $penilai?->golongan?->nama_golongan ?? '-' }}</td>
-                    </tr>
-                    <tr>
-                        <td>Jabatan</td>
-                        <td>:</td>
-                        <td>{{ $penilai?->jabatan ?: '-' }}</td>
-                    </tr>
-                    <tr>
-                        <td>Unit Organisasi</td>
-                        <td>:</td>
-                        <td>BPS Kabupaten Asahan</td>
-                    </tr>
-                </table>
+            <td width="50%" style="vertical-align: top;">
+                @include('ckp.cetak.partials.penilai_info')
             </td>
         </tr>
     </table>
@@ -173,21 +147,40 @@
             </tr>
         </thead>
         <tbody>
-            @forelse($targets as $idx => $t)
-            <tr>
-                <td align="center">{{ $idx + 1 }}</td>
-                <td>{{ $t->uraian_kegiatan }}</td>
-                <td align="center">{{ $t->satuan }}</td>
-                <td align="center"><strong>{{ number_format($t->target_kuantitas, 0) }}</strong></td>
-                <td align="center">{{ number_format($t->angka_kredit, 4) }}</td>
-                <td align="center">{{ $t->kode_butir ?: '-' }}</td>
-                <td>{{ $t->keterangan ?: '-' }}</td>
-            </tr>
-            @empty
+            @if($targets->isEmpty())
             <tr>
                 <td colspan="7" align="center" style="padding: 20px;">Tidak ada data target kegiatan.</td>
             </tr>
-            @endforelse
+            @else
+                @php
+                    $utamaTargets = $kegiatanUtama ?? $targets->filter(fn($t) => $t->jenis === 'utama')->values();
+                    $tambahanTargets = $kegiatanTambahan ?? $targets->filter(fn($t) => $t->jenis === 'tambahan')->values();
+                    $kelompokTarget = [['label' => 'UTAMA', 'items' => $utamaTargets, 'emptyText' => 'Tidak ada kegiatan utama.']];
+                    if ($tambahanTargets->isNotEmpty()) {
+                        $kelompokTarget[] = ['label' => 'TAMBAHAN', 'items' => $tambahanTargets, 'emptyText' => 'Tidak ada kegiatan tambahan.'];
+                    }
+                @endphp
+                @foreach($kelompokTarget as $kelompok)
+                    <tr style="background-color: #eef2ff;">
+                        <td colspan="7"><strong>{{ $kelompok['label'] }}</strong></td>
+                    </tr>
+                    @forelse($kelompok['items'] as $idx => $t)
+                    <tr>
+                        <td align="center">{{ $idx + 1 }}</td>
+                        <td>{{ $t->uraian_kegiatan }}</td>
+                        <td align="center">{{ $t->satuan }}</td>
+                        <td align="center"><strong>{{ number_format($t->target_kuantitas, 0) }}</strong></td>
+                        <td align="center">{{ number_format($t->angka_kredit, 4) }}</td>
+                        <td align="center">{{ $t->kode_butir ?: '-' }}</td>
+                        <td>{{ $t->keterangan ?: '-' }}</td>
+                    </tr>
+                    @empty
+                    <tr>
+                        <td colspan="7" align="center" style="padding: 10px;">{{ $kelompok['emptyText'] }}</td>
+                    </tr>
+                    @endforelse
+                @endforeach
+            @endif
         </tbody>
         @if($targets->isNotEmpty())
         <tfoot>
@@ -208,12 +201,13 @@
                 <strong>{{ $user->nama_lengkap }}</strong><br>
                 NIP. {{ $user->nipbaru ?: $user->niplama }}
             </td>
+            @php $signPenilai = $ttdPenilai ?? $penilai; @endphp
             <td>
                 Kisaran, {{ $penilaian && $penilaian->tgl_disetujui_target ? $penilaian->tgl_disetujui_target->translatedFormat('d F Y') : '01 ' . $bulanNames[$bulan] . ' ' . $tahun }}<br>
                 Pejabat Penilai,
                 <div class="sign-space"></div>
-                <strong>{{ $penilai?->nama_lengkap ?? '.........................................' }}</strong><br>
-                NIP. {{ $penilai?->nipbaru ?: ($penilai?->niplama ?? '...........................') }}
+                <strong>{{ $signPenilai?->nama_lengkap ?? '.........................................' }}</strong><br>
+                NIP. {{ $signPenilai?->nipbaru ?: ($signPenilai?->niplama ?? '...........................') }}
             </td>
         </tr>
     </table>

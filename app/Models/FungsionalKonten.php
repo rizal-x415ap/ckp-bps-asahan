@@ -73,7 +73,7 @@ class FungsionalKonten extends Model
             return true;
         }
 
-        // Cek kecocokan role spesifik (staf, kasi, kepala, ksk, admin)
+        // Cek kecocokan role spesifik (staf, kasi, kepala, admin)
         if (in_array($user->role, $roles)) {
             return true;
         }
@@ -97,11 +97,10 @@ class FungsionalKonten extends Model
         }
 
         $map = [
-            'staf' => 'Staf Pelaksana',
+            'staf' => 'Anggota Tim',
             'fungsional' => 'Fungsional',
-            'kasi' => 'Kasi / Kasubbag',
+            'kasi' => 'Ketua Tim',
             'kepala' => 'Kepala BPS',
-            'ksk' => 'KSK',
             'admin' => 'Admin',
         ];
 

@@ -62,7 +62,9 @@ class PegawaiController extends Controller
 
         $unitKerjas = UnitKerja::all();
         $golongans = Golongan::all();
-        $jabatanFungsionals = JabatanFungsional::all();
+        $jabatanFungsionals = JabatanFungsional::whereNotIn('kode', ['A0101', 'A0108'])
+            ->orderBy('kode', 'asc')
+            ->get();
 
         $masterTimKerja = TimKerja::active()->orderBy('urutan', 'asc')->orderBy('nama_tim', 'asc')->get();
 
@@ -108,9 +110,10 @@ class PegawaiController extends Controller
             'tim_kerja_ids.*' => ['integer', 'exists:tim_kerjas,id'],
             'unit_kerja_id' => ['nullable', 'exists:unit_kerja,id'],
             'golongan_id' => ['nullable', 'exists:golongan,id'],
-            'jabatan_fungsional_id' => ['nullable', 'exists:jabatan_fungsional,id'],
+            'jabatan_fungsional_id' => ['nullable', Rule::exists('jabatan_fungsional', 'id')->whereNotIn('kode', ['A0101', 'A0108'])],
             'status_pegawai' => ['required', 'in:PNS,PPPK'],
-            'role' => ['required', 'in:admin,kepala,kasi,staf,ksk'],
+            'role' => ['required', 'in:admin,kepala,kasi,staf'],
+            'can_assess_kepatuhan' => ['nullable', 'boolean'],
         ]);
 
         $unitKerjaId = $validated['unit_kerja_id'] ?? null;
@@ -134,13 +137,14 @@ class PegawaiController extends Controller
         $idUnitKerja = $unitKerja ? $unitKerja->kode : '1';
         $finalUnitKerjaId = $unitKerja ? $unitKerja->id : ($unitKerjaId ?: null);
 
-        DB::transaction(function () use ($validated, $timKerja, $timKerjaIds, $idUnitKerja, $finalUnitKerjaId) {
+        DB::transaction(function () use ($validated, $timKerja, $timKerjaIds, $idUnitKerja, $finalUnitKerjaId, $request) {
             $user = User::create([
                 'name' => $validated['name'],
                 'username' => $validated['username'],
                 'email' => $validated['email'],
                 'password' => Hash::make($validated['password']),
                 'role' => $validated['role'],
+                'can_assess_kepatuhan' => $request->boolean('can_assess_kepatuhan'),
             ]);
 
             $pegawai = Pegawai::create([
@@ -208,8 +212,9 @@ class PegawaiController extends Controller
             'tim_kerja_ids.*' => ['integer', 'exists:tim_kerjas,id'],
             'unit_kerja_id' => ['nullable', 'exists:unit_kerja,id'],
             'golongan_id' => ['nullable', 'exists:golongan,id'],
-            'jabatan_fungsional_id' => ['nullable', 'exists:jabatan_fungsional,id'],
+            'jabatan_fungsional_id' => ['nullable', Rule::exists('jabatan_fungsional', 'id')->whereNotIn('kode', ['A0101', 'A0108'])],
             'status_pegawai' => ['required', 'in:PNS,PPPK'],
+            'can_assess_kepatuhan' => ['nullable', 'boolean'],
         ]);
 
         $unitKerjaId = $validated['unit_kerja_id'] ?? null;
@@ -234,7 +239,7 @@ class PegawaiController extends Controller
         $idUnitKerja = $unitKerja ? $unitKerja->kode : ($pegawai->id_unitkerja ?: '1');
         $finalUnitKerjaId = $unitKerja ? $unitKerja->id : ($unitKerjaId ?: $pegawai->unit_kerja_id);
 
-        DB::transaction(function () use ($pegawai, $validated, $timKerja, $hasTimKerjaIds, $timKerjaIds, $idUnitKerja, $finalUnitKerjaId) {
+        DB::transaction(function () use ($pegawai, $validated, $timKerja, $hasTimKerjaIds, $timKerjaIds, $idUnitKerja, $finalUnitKerjaId, $request) {
             $pegawai->update([
                 'niplama' => $validated['niplama'],
                 'nipbaru' => $validated['nipbaru'],
@@ -263,10 +268,14 @@ class PegawaiController extends Controller
             }
 
             if ($pegawai->user) {
-                $pegawai->user->update([
+                $userPayload = [
                     'name' => $validated['name'],
                     'email' => $validated['email'],
-                ]);
+                ];
+                if ($request->has('can_assess_kepatuhan')) {
+                    $userPayload['can_assess_kepatuhan'] = $request->boolean('can_assess_kepatuhan');
+                }
+                $pegawai->user->update($userPayload);
             }
         });
 
@@ -285,14 +294,18 @@ class PegawaiController extends Controller
 
         $validated = $request->validate([
             'username' => ['required', 'string', 'max:50', Rule::unique('users')->ignore($user->id)],
-            'role' => ['required', 'in:admin,kepala,kasi,staf,ksk'],
+            'role' => ['required', 'in:admin,kepala,kasi,staf'],
             'password' => ['nullable', 'string', 'min:6'],
+            'can_assess_kepatuhan' => ['nullable', 'boolean'],
         ]);
 
         $updateData = [
             'username' => $validated['username'],
             'role' => $validated['role'],
         ];
+        if ($request->has('can_assess_kepatuhan')) {
+            $updateData['can_assess_kepatuhan'] = $request->boolean('can_assess_kepatuhan');
+        }
 
         if (!empty($validated['password'])) {
             $updateData['password'] = Hash::make($validated['password']);
@@ -301,6 +314,29 @@ class PegawaiController extends Controller
         $user->update($updateData);
 
         return redirect()->route('pegawai.index')->with('success', 'Akun & hak akses untuk ' . $pegawai->nama . ' berhasil diperbarui.');
+    }
+
+    /**
+     * Toggle cepat hak akses Penilai Kepatuhan Seluruh Pegawai (Admin & Kepala BPS)
+     */
+    public function toggleKepatuhan(Pegawai $pegawai)
+    {
+        $actor = auth()->user();
+        if (!$actor || (!$actor->isAdmin() && !$actor->isKepala())) {
+            abort(403, 'Hanya Admin atau Kepala BPS yang dapat mengubah akses Penilai Kepatuhan.');
+        }
+
+        $user = $pegawai->user;
+        if (!$user) {
+            return redirect()->route('pegawai.index')->with('error', 'Akun user untuk pegawai ini tidak ditemukan.');
+        }
+
+        $newState = !$user->can_assess_kepatuhan;
+        $user->update(['can_assess_kepatuhan' => $newState]);
+
+        $statusLabel = $newState ? 'diaktifkan' : 'dinonaktifkan';
+
+        return back()->with('success', "Akses Penilai Kepatuhan Seluruh Pegawai untuk {$pegawai->nama} berhasil {$statusLabel}.");
     }
 
     /**

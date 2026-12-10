@@ -16,6 +16,7 @@ class User extends Authenticatable
         'email',
         'password',
         'role',
+        'can_assess_kepatuhan',
     ];
 
     protected $hidden = [
@@ -28,6 +29,7 @@ class User extends Authenticatable
         return [
             'email_verified_at' => 'datetime',
             'password' => 'hashed',
+            'can_assess_kepatuhan' => 'boolean',
         ];
     }
 
@@ -144,10 +146,9 @@ class User extends Authenticatable
         return match ($this->role) {
             'admin' => 'Administrator',
             'kepala' => 'Kepala BPS',
-            'kasi' => 'Kasubbag / Ketua Tim',
-            'staf' => 'Staf / Fungsional',
-            'ksk' => 'KSK',
-            default => 'Staf',
+            'kasi' => 'Ketua Tim',
+            'staf' => 'Anggota Tim',
+            default => 'Anggota Tim',
         };
     }
 
@@ -172,11 +173,6 @@ class User extends Authenticatable
         return $this->role === 'staf';
     }
 
-    public function isKsk(): bool
-    {
-        return $this->role === 'ksk';
-    }
-
     public function isFungsional(): bool
     {
         return (bool) ($this->pegawai?->status_fungsional ?? $this->status_fungsional);
@@ -185,6 +181,43 @@ class User extends Authenticatable
     public function isPenilai(): bool
     {
         return in_array($this->role, ['kepala', 'kasi', 'admin']);
+    }
+
+    /**
+     * Apakah user boleh membuka menu Penilaian Kepatuhan
+     * (Hanya role Kepala atau user yang diberi akses Penilai Kepatuhan)
+     */
+    public function canAccessKepatuhan(): bool
+    {
+        return $this->isKepala() || (bool) $this->can_assess_kepatuhan;
+    }
+
+    /**
+     * Apakah user memiliki akses penuh menilai kepatuhan seluruh pegawai
+     */
+    public function canAssessAllKepatuhan(): bool
+    {
+        return $this->isKepala() || (bool) $this->can_assess_kepatuhan;
+    }
+
+    /**
+     * Apakah user berhak menilai kepatuhan dari pegawai target tertentu
+     */
+    public function canAssessKepatuhanFor(User $targetUser): bool
+    {
+        if (!$targetUser->isPegawai()) {
+            return false;
+        }
+
+        if ($this->can_assess_kepatuhan) {
+            return true;
+        }
+
+        if ($this->isKepala()) {
+            return $this->id !== $targetUser->id;
+        }
+
+        return false;
     }
 
     /**

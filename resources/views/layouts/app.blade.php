@@ -126,15 +126,33 @@
                         </svg>
                         <span>Master Kepatuhan</span>
                     </a>
+
+                    <a href="{{ route('master.beban-kerja.index') }}"
+                        class="flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium transition-colors {{ request()->routeIs('master.beban-kerja.*') ? 'bg-blue-600 text-white shadow-sm' : 'hover:bg-slate-800 hover:text-white text-slate-300' }}">
+                        <svg class="w-5 h-5 text-current" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"></path>
+                        </svg>
+                        <span>Master Beban Kerja (AK)</span>
+                    </a>
+
+                    @if(auth()->user()->canAccessKepatuhan())
+                    <a href="{{ route('ckp.kepatuhan.index') }}"
+                        class="flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium transition-colors {{ request()->routeIs('ckp.kepatuhan.*') ? 'bg-blue-600 text-white shadow-sm' : 'hover:bg-slate-800 hover:text-white text-slate-300' }}">
+                        <svg class="w-5 h-5 text-current" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"></path>
+                        </svg>
+                        <span>Kepatuhan Pegawai</span>
+                    </a>
+                    @endif
                 </nav>
             </div>
             @endif
 
             <!-- 3. ROLE: KEPALA BPS -->
             @if(auth()->user()->isKepala())
-            <div x-data="{ openMaster: {{ request()->routeIs('pegawai.*', 'master.tim-kerja.index', 'master.kegiatan.*', 'master.kepatuhan.*') ? 'true' : 'false' }} }">
+            <div x-data="{ openMaster: {{ request()->routeIs('pegawai.*', 'master.tim-kerja.index', 'master.kegiatan.*', 'master.kepatuhan.*', 'master.beban-kerja.*') ? 'true' : 'false' }} }">
                 <button @click="openMaster = !openMaster"
-                    class="w-full flex items-center justify-between px-3 py-2 rounded-lg text-sm font-medium transition-colors {{ request()->routeIs('pegawai.*', 'master.tim-kerja.index', 'master.kegiatan.*', 'master.kepatuhan.*') ? 'bg-slate-800 text-white font-semibold' : 'text-slate-300 hover:bg-slate-800 hover:text-white' }}">
+                    class="w-full flex items-center justify-between px-3 py-2 rounded-lg text-sm font-medium transition-colors {{ request()->routeIs('pegawai.*', 'master.tim-kerja.index', 'master.kegiatan.*', 'master.kepatuhan.*', 'master.beban-kerja.*') ? 'bg-slate-800 text-white font-semibold' : 'text-slate-300 hover:bg-slate-800 hover:text-white' }}">
                     <div class="flex items-center gap-3">
                         <svg class="w-5 h-5 text-current" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 7v10c0 2 1 3 3 3h10c2 0 3-1 3-3V7c0-2-1-3-3-3H7C5 4 4 5 4 7z"></path>
@@ -161,6 +179,10 @@
                     <a href="{{ route('master.kepatuhan.index') }}"
                         class="block px-3 py-1.5 rounded-lg text-xs font-medium transition-colors {{ request()->routeIs('master.kepatuhan.*') ? 'bg-blue-600 text-white font-semibold shadow-sm' : 'text-slate-400 hover:text-white hover:bg-slate-800' }}">
                         Master Kepatuhan
+                    </a>
+                    <a href="{{ route('master.beban-kerja.index') }}"
+                        class="block px-3 py-1.5 rounded-lg text-xs font-medium transition-colors {{ request()->routeIs('master.beban-kerja.*') ? 'bg-blue-600 text-white font-semibold shadow-sm' : 'text-slate-400 hover:text-white hover:bg-slate-800' }}">
+                        Master Beban Kerja (AK)
                     </a>
                 </div>
             </div>
@@ -312,6 +334,7 @@
                         <span>Realisasi Kegiatan</span>
                     </a>
 
+                    @if(auth()->user()->canAccessKepatuhan())
                     <a href="{{ route('ckp.kepatuhan.index') }}"
                         class="flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium transition-colors {{ request()->routeIs('ckp.kepatuhan.*') ? 'bg-blue-600 text-white shadow-sm' : 'hover:bg-slate-800 hover:text-white text-slate-300' }}">
                         <svg class="w-5 h-5 text-current" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -319,6 +342,7 @@
                         </svg>
                         <span>Kepatuhan</span>
                     </a>
+                    @endif
                 </nav>
             </div>
 
@@ -377,17 +401,35 @@
             </div>
             @endif
 
-            <!-- 5. ROLE: STAF & KSK -->
-            @if(auth()->user()->isStaf() || auth()->user()->isKsk())
+            <!-- 5. ROLE: ANGGOTA TIM -->
+            @if(auth()->user()->isStaf())
             <div>
                 <nav class="space-y-1">
+                    <a href="{{ route('ckp.target.index') }}"
+                        class="flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium transition-colors {{ request()->routeIs('ckp.target.*') ? 'bg-blue-600 text-white shadow-sm' : 'hover:bg-slate-800 hover:text-white text-slate-300' }}">
+                        <svg class="w-5 h-5 text-current" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4"></path>
+                        </svg>
+                        <span>Target Kegiatan</span>
+                    </a>
+
                     <a href="{{ route('ckp.realisasi.index') }}"
                         class="flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium transition-colors {{ request()->routeIs('ckp.realisasi.*') ? 'bg-blue-600 text-white shadow-sm' : 'hover:bg-slate-800 hover:text-white text-slate-300' }}">
                         <svg class="w-5 h-5 text-current" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"></path>
                         </svg>
-                        <span>{{ auth()->user()->isKsk() ? 'Realisasi Kegiatan Lapangan' : 'Realisasi Kegiatan' }}</span>
+                        <span>Realisasi Kegiatan</span>
                     </a>
+
+                    @if(auth()->user()->canAccessKepatuhan())
+                    <a href="{{ route('ckp.kepatuhan.index') }}"
+                        class="flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium transition-colors {{ request()->routeIs('ckp.kepatuhan.*') ? 'bg-blue-600 text-white shadow-sm' : 'hover:bg-slate-800 hover:text-white text-slate-300' }}">
+                        <svg class="w-5 h-5 text-current" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"></path>
+                        </svg>
+                        <span>Kepatuhan Pegawai</span>
+                    </a>
+                    @endif
                 </nav>
             </div>
 
@@ -455,8 +497,11 @@
             </div>
             @endif
 
-            {{-- Menu Dropdown Fungsional (Daftar Konten / Panduan) --}}
-            @if($sidebarFungsionalMenus->isNotEmpty())
+            {{-- Menu Dropdown Fungsional (Daftar Konten / Panduan & Daftar Kegiatan) --}}
+            @php
+                $showDaftarKegiatan = $currentUser->isStaf() || $currentUser->isKasi() || $currentUser->isKepala() || $currentUser->isAdmin();
+            @endphp
+            @if($sidebarFungsionalMenus->isNotEmpty() || $showDaftarKegiatan)
             <div x-data="{ openFung: {{ (request()->routeIs('fungsional.*') && !request()->routeIs('fungsional.admin.*')) ? 'true' : 'false' }} }">
                 <button @click="openFung = !openFung"
                     class="w-full flex items-center justify-between px-3 py-2 rounded-lg text-sm font-medium transition-colors {{ (request()->routeIs('fungsional.*') && !request()->routeIs('fungsional.admin.*')) ? 'bg-slate-800 text-white font-semibold' : 'text-slate-300 hover:bg-slate-800 hover:text-white' }}">
@@ -471,6 +516,12 @@
                     </svg>
                 </button>
                 <div x-show="openFung" class="mt-1 pl-6 space-y-1" x-cloak>
+                    @if($showDaftarKegiatan)
+                    <a href="{{ route('fungsional.daftar-kegiatan') }}"
+                        class="block px-3 py-1.5 rounded-lg text-xs font-medium transition-colors {{ request()->routeIs('fungsional.daftar-kegiatan*') ? 'bg-blue-600 text-white font-semibold shadow-sm' : 'text-slate-400 hover:text-white hover:bg-slate-800' }}">
+                        Daftar Kegiatan
+                    </a>
+                    @endif
                     @foreach($sidebarFungsionalMenus as $fMenu)
                     @php
                     $isPak = $fMenu->slug === 'pak';
@@ -529,7 +580,7 @@
             <!-- Header Right Menu: User Dropdown -->
             <div class="flex items-center gap-3" x-data="{ userMenu: false }">
                 <span class="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold 
-                    {{ auth()->user()->role === 'admin' ? 'bg-purple-100 text-purple-700 border border-purple-200' : (auth()->user()->role === 'kepala' ? 'bg-amber-100 text-amber-800 border border-amber-200' : (auth()->user()->role === 'kasi' ? 'bg-blue-100 text-blue-700 border border-blue-200' : (auth()->user()->role === 'ksk' ? 'bg-orange-100 text-orange-800 border border-orange-200' : 'bg-emerald-100 text-emerald-700 border border-emerald-200'))) }}">
+                    {{ auth()->user()->role === 'admin' ? 'bg-purple-100 text-purple-700 border border-purple-200' : (auth()->user()->role === 'kepala' ? 'bg-amber-100 text-amber-800 border border-amber-200' : (auth()->user()->role === 'kasi' ? 'bg-blue-100 text-blue-700 border border-blue-200' : 'bg-emerald-100 text-emerald-700 border border-emerald-200')) }}">
                     {{ auth()->user()->role_label }}
                 </span>
 
@@ -633,6 +684,35 @@
         </main>
     </div>
 
+    <script>
+        (function () {
+            document.addEventListener('focusin', function (e) {
+                const el = e.target;
+                if (!el || el.tagName !== 'INPUT' || el.type !== 'number' || el.readOnly || el.disabled) {
+                    return;
+                }
+                el.dataset.justFocused = '1';
+                el.select();
+            });
+
+            document.addEventListener('mouseup', function (e) {
+                const el = e.target;
+                if (el && el.dataset && el.dataset.justFocused === '1') {
+                    e.preventDefault();
+                    delete el.dataset.justFocused;
+                }
+            });
+
+            document.addEventListener('focusout', function (e) {
+                const el = e.target;
+                if (el && el.dataset && el.dataset.justFocused) {
+                    delete el.dataset.justFocused;
+                }
+            });
+        })();
+    </script>
+
+    @stack('scripts')
 </body>
 
 </html>

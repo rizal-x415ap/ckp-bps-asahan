@@ -60,9 +60,8 @@
                     <option value="">-- Semua Role --</option>
                     <option value="admin" {{ $roleFilter === 'admin' ? 'selected' : '' }}>Administrator</option>
                     <option value="kepala" {{ $roleFilter === 'kepala' ? 'selected' : '' }}>Kepala BPS</option>
-                    <option value="kasi" {{ $roleFilter === 'kasi' ? 'selected' : '' }}>Kasubbag / Kasi</option>
-                    <option value="staf" {{ $roleFilter === 'staf' ? 'selected' : '' }}>Staf / Fungsional</option>
-                    <option value="ksk" {{ $roleFilter === 'ksk' ? 'selected' : '' }}>KSK</option>
+                    <option value="kasi" {{ $roleFilter === 'kasi' ? 'selected' : '' }}>Ketua Tim</option>
+                    <option value="staf" {{ $roleFilter === 'staf' ? 'selected' : '' }}>Anggota Tim</option>
                 </select>
             </div>
 
@@ -129,7 +128,7 @@
                                 </span>
                             @elseif($u->isKasi())
                                 <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-blue-100 text-blue-800">
-                                    Kasubbag / Kasi
+                                    Ketua Tim
                                 </span>
                             @else
                                 <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-700">
@@ -244,9 +243,8 @@
                         <select name="role" required class="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs focus:ring-2 focus:ring-blue-500 focus:bg-white">
                             <option value="admin">Administrator (Akses Penuh Sistem)</option>
                             <option value="kepala">Kepala BPS</option>
-                            <option value="kasi">Kasubbag / Kasi</option>
-                            <option value="staf">Staf</option>
-                            <option value="ksk">KSK</option>
+                            <option value="kasi">Ketua Tim</option>
+                            <option value="staf">Anggota Tim</option>
                         </select>
                     </div>
 
@@ -297,9 +295,8 @@
                         <select name="role" x-model="editData.role" required class="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs focus:ring-2 focus:ring-blue-500 focus:bg-white">
                             <option value="admin">Administrator</option>
                             <option value="kepala">Kepala BPS</option>
-                            <option value="kasi">Kasubbag / Kasi</option>
-                            <option value="staf">Staf</option>
-                            <option value="ksk">KSK</option>
+                            <option value="kasi">Ketua Tim</option>
+                            <option value="staf">Anggota Tim</option>
                         </select>
                     </div>
 

@@ -9,6 +9,7 @@ use App\Http\Controllers\CkpTargetController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\FungsionalController;
 use App\Http\Controllers\KepatuhanController;
+use App\Http\Controllers\MasterBebanKerjaController;
 use App\Http\Controllers\MasterKegiatanController;
 use App\Http\Controllers\MasterKepatuhanController;
 use App\Http\Controllers\PegawaiController;
@@ -45,6 +46,8 @@ Route::middleware('auth')->group(function () {
     Route::put('/profile/password', [ProfileController::class, 'updatePassword'])->name('profile.update-password');
 
     // 1. Capaian Kinerja Pegawai (CKP) Bulanan
+    Route::get('/master-kegiatan/search', [MasterKegiatanController::class, 'search'])->name('master.kegiatan.search');
+
     Route::prefix('ckp')->name('ckp.')->group(function () {
         Route::get('/', [CkpController::class, 'index'])->name('index');
         Route::get('/pegawai', [CkpController::class, 'pegawai'])->name('pegawai');
@@ -54,6 +57,7 @@ Route::middleware('auth')->group(function () {
         Route::prefix('target')->name('target.')->group(function () {
             Route::get('/', [CkpTargetController::class, 'index'])->name('index');
             Route::post('/', [CkpTargetController::class, 'store'])->name('store');
+            Route::post('/{target}/link-tim', [CkpTargetController::class, 'linkTim'])->name('link-tim');
             Route::put('/{target}', [CkpTargetController::class, 'update'])->name('update');
             Route::delete('/{target}', [CkpTargetController::class, 'destroy'])->name('destroy');
             Route::delete('/reset/{user}/{bulan}/{tahun}', [CkpTargetController::class, 'resetBulan'])->name('reset-bulan');
@@ -77,8 +81,8 @@ Route::middleware('auth')->group(function () {
             Route::post('/realisasi-tolak/{user}/{bulan}/{tahun}', [CkpApprovalController::class, 'rejectRealisasi'])->name('reject-realisasi');
         });
 
-        // Kepatuhan Bulanan (Admin, Kepala, Kasi)
-        Route::middleware('role:admin,kepala,kasi')->prefix('kepatuhan')->name('kepatuhan.')->group(function () {
+        // Kepatuhan Bulanan (Admin, Kepala, Kasi, atau Pegawai yang diberi akses penilai kepatuhan)
+        Route::prefix('kepatuhan')->name('kepatuhan.')->group(function () {
             Route::get('/', [KepatuhanController::class, 'index'])->name('index');
             Route::post('/simpan', [KepatuhanController::class, 'storeOrUpdate'])->name('store');
         });
@@ -97,6 +101,7 @@ Route::middleware('auth')->group(function () {
     // 2. Master Data (Admin & Kepala BPS)
     Route::middleware('role:admin,kepala')->prefix('pegawai')->name('pegawai.')->group(function () {
         Route::get('/', [PegawaiController::class, 'index'])->name('index');
+        Route::post('/{pegawai}/toggle-kepatuhan', [PegawaiController::class, 'toggleKepatuhan'])->name('toggle-kepatuhan');
         Route::get('/{pegawai}', [PegawaiController::class, 'show'])->name('show');
         
         // Mutasi / CRUD Pegawai hanya untuk Admin
@@ -129,10 +134,17 @@ Route::middleware('auth')->group(function () {
             });
         });
 
+        Route::prefix('beban-kerja')->name('beban-kerja.')->group(function () {
+            Route::get('/', [MasterBebanKerjaController::class, 'index'])->name('index');
+            Route::post('/simpan', [MasterBebanKerjaController::class, 'update'])->name('update');
+            Route::post('/reset', [MasterBebanKerjaController::class, 'reset'])->name('reset');
+        });
+
         Route::prefix('tim-kerja')->name('tim-kerja.')->group(function () {
             Route::get('/', [TimKerjaController::class, 'index'])->name('index');
             Route::get('/anggota', [TimKerjaController::class, 'anggotaIndex'])->name('anggota');
             Route::post('/anggota/toggle', [TimKerjaController::class, 'toggleAnggota'])->name('anggota.toggle');
+            Route::post('/anggota/toggle-bulk', [TimKerjaController::class, 'toggleAnggotaBulk'])->name('anggota.toggle-bulk');
             Route::post('/', [TimKerjaController::class, 'store'])->name('store');
             Route::put('/{timKerja}', [TimKerjaController::class, 'update'])->name('update');
             Route::delete('/{timKerja}', [TimKerjaController::class, 'destroy'])->name('destroy');
@@ -176,6 +188,9 @@ Route::middleware('auth')->group(function () {
 
         // Usul Penetapan Angka Kredit
         Route::get('/pak', [FungsionalController::class, 'pak'])->name('pak');
+
+        // Daftar Referensi Master Kegiatan (untuk Staf, Kepala Tim, dll)
+        Route::get('/daftar-kegiatan', [FungsionalController::class, 'daftarKegiatan'])->name('daftar-kegiatan');
         
         // Backward compatibility
         Route::get('/peraturan', [FungsionalController::class, 'peraturan'])->name('peraturan');

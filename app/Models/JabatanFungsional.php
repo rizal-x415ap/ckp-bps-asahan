@@ -25,4 +25,10 @@ class JabatanFungsional extends Model
     {
         return $this->hasManyThrough(User::class, Pegawai::class, 'jabatan_fungsional_id', 'id', 'id', 'user_id');
     }
+
+    public function bebanKerjaIntervals()
+    {
+        return $this->hasMany(MasterBebanKerja::class, 'jabatan_fungsional_id')
+            ->orderBy('urutan', 'asc');
+    }
 }

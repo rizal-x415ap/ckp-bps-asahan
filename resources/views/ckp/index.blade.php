@@ -60,12 +60,6 @@
 
             <!-- Tombol Cetak Format BPS -->
             <div class="flex items-center gap-2">
-                <a href="{{ route('ckp.cetak.ckp', ['user' => $user->id, 'bulan' => $bulan, 'tahun' => $tahun]) }}" target="_blank"
-                   class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold shadow-xs transition-colors" title="Cetak Formulir Capaian Kinerja Lengkap">
-                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"></path></svg>
-                    <span>Cetak CKP</span>
-                </a>
-
                 <a href="{{ route('ckp.cetak.target', ['user' => $user->id, 'bulan' => $bulan, 'tahun' => $tahun]) }}" target="_blank"
                    class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold shadow-xs transition-colors" title="Cetak Lembar Target CKP-T">
                     <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z"></path></svg>
@@ -98,8 +92,23 @@
             <div class="space-y-1.5">
                 <div class="flex"><span class="w-36 text-slate-500 font-medium">Tim Kerja / Unit</span><span class="font-semibold text-slate-800">: {{ $user->tim_kerja_display !== '-' ? $user->tim_kerja_display : ($user->unitKerja?->nama_panjang ?: '-') }}</span></div>
                 <div class="flex"><span class="w-36 text-slate-500 font-medium">Golongan / Pangkat</span><span class="font-semibold text-slate-800">: {{ $user->golongan ? $user->golongan->nama_golongan . ' (' . $user->golongan->pangkat . ')' : '-' }}</span></div>
-                <div class="flex"><span class="w-36 text-slate-500 font-medium">Pejabat Penilai</span><span class="font-semibold text-slate-800">: {{ $penilai ? $penilai->nama_lengkap : 'Kepala BPS Kabupaten Asahan' }}</span></div>
-                <div class="flex"><span class="w-36 text-slate-500 font-medium">NIP Penilai</span><span class="font-semibold text-slate-800">: {{ $penilai?->nipbaru ?: '-' }}</span></div>
+                <div class="flex items-start">
+                    <span class="w-36 text-slate-500 font-medium shrink-0">Pejabat Penilai</span>
+                    <div class="font-semibold text-slate-800 flex items-start gap-1">
+                        <span>:</span>
+                        <div>
+                            @if(!empty($assessors))
+                                @foreach($assessors as $idx => $asr)
+                                    <div class="{{ $idx > 0 ? 'mt-0.5' : '' }}">
+                                        @if(count($assessors) > 1){{ $idx + 1 }}. @endif{{ $asr['nama'] }} <span class="text-blue-700">({{ $asr['tim_singkatan'] }})</span>
+                                    </div>
+                                @endforeach
+                            @else
+                                <span>{{ $penilai ? $penilai->nama_lengkap : 'Kepala BPS Kabupaten Asahan' }}</span>
+                            @endif
+                        </div>
+                    </div>
+                </div>
             </div>
         </div>
     </div>
@@ -169,16 +178,13 @@
         </div>
         <div class="bg-white rounded-xl border border-slate-200/80 p-4 shadow-sm">
             <p class="text-[11px] font-semibold text-slate-500 uppercase">Beban Kerja (AK) (20%)</p>
-            @if(($totalAkTarget ?? 0) > 0 && ($totalAkRealisasi ?? 0) > 0)
-                <p class="text-xl font-extrabold text-emerald-600 mt-1">{{ number_format($bebanKerjaPoin, 2) }} <span class="text-xs font-normal text-slate-500">(AK: {{ number_format($totalAkRealisasi, 3) }}/{{ number_format($totalAkTarget, 3) }})</span></p>
-                <p class="text-[10px] text-slate-400 mt-0.5">Rumus: (AK Riil / Target) &times; 20% (maks: 20 poin)</p>
-            @elseif(($totalAkTarget ?? 0) > 0)
-                <p class="text-xl font-extrabold text-slate-400 mt-1">0.00 <span class="text-xs font-normal text-slate-400">(AK: 0.000/{{ number_format($totalAkTarget, 3) }})</span></p>
-                <p class="text-[10px] text-slate-400 mt-0.5">Belum ada realisasi AK</p>
-            @else
-                <p class="text-xl font-extrabold text-slate-400 mt-1">0.00 <span class="text-xs font-normal text-slate-400">(AK: 0.000)</span></p>
-                <p class="text-[10px] text-slate-400 mt-0.5">Target AK belum tersedia</p>
-            @endif
+            <p class="text-xl font-extrabold text-emerald-600 mt-1">
+                {{ number_format($bebanKerjaPoin, 2) }}
+                <span class="text-xs font-normal text-slate-500">(AK Riil: {{ number_format($totalAkRealisasi, 4) }})</span>
+            </p>
+            <p class="text-[10px] text-slate-400 mt-0.5">
+                Interval {{ $bebanKerjaInfo['label'] ?? '-' }} &bull; {{ $user->jabatanFungsional?->nama_jabatan ?? 'Default' }}
+            </p>
         </div>
         <div class="bg-white rounded-xl border border-slate-200/80 p-4 shadow-sm">
             <p class="text-[11px] font-semibold text-slate-500 uppercase">Kepatuhan (10%)</p>
@@ -208,11 +214,35 @@
         </div>
     </div>
 
-    <!-- 1. TABEL KEGIATAN UTAMA -->
+    <!-- 1. TABEL KEGIATAN (PEMISAH UTAMA & TAMBAHAN + RATA-RATA SELURUH KEGIATAN) -->
+    @php
+        $kelompokKegiatan = [
+            [
+                'label' => 'UTAMA',
+                'items' => $kegiatanUtama->values(),
+                'headerBg' => 'bg-blue-50/80 text-blue-900',
+                'emptyText' => 'Belum ada kegiatan utama untuk bulan ini.',
+            ],
+        ];
+        if ($kegiatanTambahan->isNotEmpty()) {
+            $kelompokKegiatan[] = [
+                'label' => 'TAMBAHAN',
+                'items' => $kegiatanTambahan->values(),
+                'headerBg' => 'bg-amber-50/80 text-amber-900',
+                'emptyText' => 'Tidak ada kegiatan tambahan.',
+            ];
+        }
+    @endphp
     <div class="bg-white rounded-2xl shadow-sm border border-slate-200/80 overflow-hidden">
-        <div class="px-5 py-4 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
-            <h3 class="text-xs font-bold text-slate-800 uppercase tracking-wider">I. Kegiatan Utama</h3>
-            <span class="text-xs font-medium text-slate-500">{{ $kegiatanUtama->count() }} Kegiatan</span>
+        <div class="px-5 py-4 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+            <h3 class="text-xs font-bold text-slate-800 uppercase tracking-wider">I. Daftar Kegiatan CKP</h3>
+            <span class="text-xs font-medium text-slate-500">
+                {{ $kegiatanUtama->count() }} Utama
+                @if($kegiatanTambahan->isNotEmpty())
+                    &bull; {{ $kegiatanTambahan->count() }} Tambahan
+                @endif
+                ({{ $targets->count() }} Total)
+            </span>
         </div>
         <div class="overflow-x-auto">
             <table class="w-full text-left border-collapse text-xs">
@@ -223,113 +253,84 @@
                         <th class="py-2.5 px-3 text-center w-24">Satuan</th>
                         <th class="py-2.5 px-3 text-right w-20">Target</th>
                         <th class="py-2.5 px-3 text-right w-20">Realisasi</th>
-                        <th class="py-2.5 px-3 text-right w-20">% Kuantitas</th>
+                        <th class="py-2.5 px-3 text-right w-24">% Kuantitas</th>
                         <th class="py-2.5 px-3 text-right w-20">Kualitas</th>
                         <th class="py-2.5 px-3 text-right w-24">Angka Kredit</th>
                     </tr>
                 </thead>
                 <tbody class="divide-y divide-slate-100">
-                    @forelse($kegiatanUtama as $idx => $t)
-                    @php
-                        $realQty = (float)($t->realisasi?->realisasi_kuantitas ?? 0.0);
-                        $persen = $t->target_kuantitas > 0 ? min(100.0, ($realQty / $t->target_kuantitas) * 100) : 0.0;
-                        $kualitas = (float)($t->realisasi?->kualitas ?? 0.0);
-                        $akTarget = (float)$t->angka_kredit;
-                        if ($akTarget <= 0 && $t->masterKegiatan) {
-                            $akTarget = $t->masterKegiatan->getAngkaKreditForJenjang($user->jabatanFungsional?->kode);
-                        }
-                        $akRiil = $t->realisasi?->angka_kredit_riil !== null 
-                            ? (float)$t->realisasi->angka_kredit_riil 
-                            : ($t->target_kuantitas > 0 ? round(($realQty / $t->target_kuantitas) * $akTarget, 4) : 0.0);
-                    @endphp
-                    <tr class="hover:bg-slate-50/80 transition-colors">
-                        <td class="py-2.5 px-3 text-center text-slate-500">{{ $idx + 1 }}</td>
-                        <td class="py-2.5 px-4 font-medium text-slate-800">{{ $t->uraian_kegiatan }}</td>
-                        <td class="py-2.5 px-3 text-center text-slate-600">{{ $t->satuan }}</td>
-                        <td class="py-2.5 px-3 text-right font-medium text-slate-800">{{ number_format($t->target_kuantitas, 0) }}</td>
-                        <td class="py-2.5 px-3 text-right font-medium text-slate-800">{{ number_format($realQty, 0) }}</td>
-                        <td class="py-2.5 px-3 text-right font-semibold {{ $persen >= 100 ? 'text-emerald-600' : 'text-blue-600' }}">{{ number_format($persen, 1) }}%</td>
-                        <td class="py-2.5 px-3 text-right font-semibold text-slate-800">
-                            @if($isRealisasiDisetujui && $kualitas > 0)
-                                {{ number_format($kualitas, 1) }}
-                            @else
-                                <span class="text-slate-400 italic font-normal" title="Kualitas dinilai oleh atasan saat persetujuan">-</span>
-                            @endif
-                        </td>
-                        <td class="py-2.5 px-3 text-right font-semibold text-slate-800">{{ number_format($akRiil, 4) }}</td>
-                    </tr>
-                    @empty
-                    <tr>
-                        <td colspan="8" class="py-6 text-center text-slate-400 italic">Belum ada kegiatan utama untuk bulan ini.</td>
-                    </tr>
-                    @endforelse
-                </tbody>
-            </table>
-        </div>
-    </div>
-
-    <!-- 2. TABEL KEGIATAN TAMBAHAN (Jika Ada) -->
-    @if($kegiatanTambahan->isNotEmpty())
-    <div class="bg-white rounded-2xl shadow-sm border border-slate-200/80 overflow-hidden">
-        <div class="px-5 py-4 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
-            <h3 class="text-xs font-bold text-slate-800 uppercase tracking-wider">II. Kegiatan Tambahan</h3>
-            <span class="text-xs font-medium text-slate-500">{{ $kegiatanTambahan->count() }} Kegiatan</span>
-        </div>
-        <div class="overflow-x-auto">
-            <table class="w-full text-left border-collapse text-xs">
-                <thead>
-                    <tr class="bg-slate-100/70 border-b border-slate-200 text-slate-700 font-semibold">
-                        <th class="py-2.5 px-3 text-center w-12">No</th>
-                        <th class="py-2.5 px-4">Uraian Kegiatan</th>
-                        <th class="py-2.5 px-3 text-center w-24">Satuan</th>
-                        <th class="py-2.5 px-3 text-right w-20">Target</th>
-                        <th class="py-2.5 px-3 text-right w-20">Realisasi</th>
-                        <th class="py-2.5 px-3 text-right w-20">% Kuantitas</th>
-                        <th class="py-2.5 px-3 text-right w-20">Kualitas</th>
-                        <th class="py-2.5 px-3 text-right w-24">Angka Kredit</th>
-                    </tr>
-                </thead>
-                <tbody class="divide-y divide-slate-100">
-                    @foreach($kegiatanTambahan as $idx => $t)
-                    @php
-                        $realQty = (float)($t->realisasi?->realisasi_kuantitas ?? 0.0);
-                        $persen = $t->target_kuantitas > 0 ? min(100.0, ($realQty / $t->target_kuantitas) * 100) : 0.0;
-                        $kualitas = (float)($t->realisasi?->kualitas ?? 0.0);
-                        $akTarget = (float)$t->angka_kredit;
-                        if ($akTarget <= 0 && $t->masterKegiatan) {
-                            $akTarget = $t->masterKegiatan->getAngkaKreditForJenjang($user->jabatanFungsional?->kode);
-                        }
-                        $akRiil = $t->realisasi?->angka_kredit_riil !== null 
-                            ? (float)$t->realisasi->angka_kredit_riil 
-                            : ($t->target_kuantitas > 0 ? round(($realQty / $t->target_kuantitas) * $akTarget, 4) : 0.0);
-                    @endphp
-                    <tr class="hover:bg-slate-50/80 transition-colors">
-                        <td class="py-2.5 px-3 text-center text-slate-500">{{ $idx + 1 }}</td>
-                        <td class="py-2.5 px-4 font-medium text-slate-800">{{ $t->uraian_kegiatan }}</td>
-                        <td class="py-2.5 px-3 text-center text-slate-600">{{ $t->satuan }}</td>
-                        <td class="py-2.5 px-3 text-right font-medium text-slate-800">{{ number_format($t->target_kuantitas, 0) }}</td>
-                        <td class="py-2.5 px-3 text-right font-medium text-slate-800">{{ number_format($realQty, 0) }}</td>
-                        <td class="py-2.5 px-3 text-right font-semibold {{ $persen >= 100 ? 'text-emerald-600' : 'text-blue-600' }}">{{ number_format($persen, 1) }}%</td>
-                        <td class="py-2.5 px-3 text-right font-semibold text-slate-800">
-                            @if($isRealisasiDisetujui && $kualitas > 0)
-                                {{ number_format($kualitas, 1) }}
-                            @else
-                                <span class="text-slate-400 italic font-normal" title="Kualitas dinilai oleh atasan saat persetujuan">-</span>
-                            @endif
-                        </td>
-                        <td class="py-2.5 px-3 text-right font-semibold text-slate-800">{{ number_format($akRiil, 4) }}</td>
-                    </tr>
+                    @foreach($kelompokKegiatan as $kelompok)
+                        <tr class="{{ $kelompok['headerBg'] }} border-y border-slate-200">
+                            <td colspan="8" class="py-2 px-4 font-extrabold uppercase tracking-wider text-[11px]">
+                                {{ $kelompok['label'] }}
+                            </td>
+                        </tr>
+                        @forelse($kelompok['items'] as $idx => $t)
+                        @php
+                            $realQty = (float)($t->realisasi?->realisasi_kuantitas ?? 0.0);
+                            $persen = $t->target_kuantitas > 0 ? min(100.0, ($realQty / $t->target_kuantitas) * 100) : 0.0;
+                            $kualitas = (float)($t->realisasi?->kualitas ?? 0.0);
+                            $akTarget = (float)$t->angka_kredit;
+                            if ($akTarget <= 0 && $t->masterKegiatan) {
+                                $akTarget = $t->masterKegiatan->getAngkaKreditForJenjang($user->jabatanFungsional?->kode);
+                            }
+                            $akRiil = $t->realisasi?->angka_kredit_riil !== null 
+                                ? (float)$t->realisasi->angka_kredit_riil 
+                                : ($t->target_kuantitas > 0 ? round(($realQty / $t->target_kuantitas) * $akTarget, 4) : 0.0);
+                        @endphp
+                        <tr class="hover:bg-slate-50/80 transition-colors">
+                            <td class="py-2.5 px-3 text-center text-slate-500">{{ $idx + 1 }}</td>
+                            <td class="py-2.5 px-4 font-medium text-slate-800">{{ $t->uraian_kegiatan }}</td>
+                            <td class="py-2.5 px-3 text-center text-slate-600">{{ $t->satuan }}</td>
+                            <td class="py-2.5 px-3 text-right font-medium text-slate-800">{{ number_format($t->target_kuantitas, 0) }}</td>
+                            <td class="py-2.5 px-3 text-right font-medium text-slate-800">{{ number_format($realQty, 0) }}</td>
+                            <td class="py-2.5 px-3 text-right font-semibold {{ $persen >= 100 ? 'text-emerald-600' : 'text-blue-600' }}">{{ number_format($persen, 1) }}%</td>
+                            <td class="py-2.5 px-3 text-right font-semibold text-slate-800">
+                                @if($isRealisasiDisetujui && $kualitas > 0)
+                                    {{ number_format($kualitas, 1) }}
+                                @else
+                                    <span class="text-slate-400 italic font-normal" title="Kualitas dinilai oleh atasan saat persetujuan">-</span>
+                                @endif
+                            </td>
+                            <td class="py-2.5 px-3 text-right font-semibold text-slate-800">{{ number_format($akRiil, 4) }}</td>
+                        </tr>
+                        @empty
+                        <tr>
+                            <td colspan="8" class="py-6 text-center text-slate-400 italic">{{ $kelompok['emptyText'] }}</td>
+                        </tr>
+                        @endforelse
                     @endforeach
                 </tbody>
+                @if($targets->isNotEmpty())
+                <tfoot>
+                    <tr class="bg-slate-100/90 border-t-2 border-slate-300 font-bold text-slate-900">
+                        <td colspan="5" class="py-3 px-4 text-right uppercase tracking-wide text-[11px]">
+                            Rata-rata &amp; Jumlah Seluruh Kegiatan ({{ $targets->count() }} Kegiatan):
+                        </td>
+                        <td class="py-3 px-3 text-right text-blue-700 font-extrabold">
+                            {{ number_format($avgKuantitas, 2) }}%
+                        </td>
+                        <td class="py-3 px-3 text-right text-indigo-700 font-extrabold">
+                            @if($isRealisasiDisetujui && $avgKualitas !== null)
+                                {{ number_format($avgKualitas, 2) }}
+                            @else
+                                <span class="text-slate-400 font-normal italic">-</span>
+                            @endif
+                        </td>
+                        <td class="py-3 px-3 text-right text-emerald-700 font-extrabold">
+                            {{ number_format($totalAkRealisasi, 4) }}
+                        </td>
+                    </tr>
+                </tfoot>
+                @endif
             </table>
         </div>
     </div>
-    @endif
 
-    <!-- 3. TABEL KEPATUHAN -->
+    <!-- 2. TABEL KEPATUHAN -->
     <div class="bg-white rounded-2xl shadow-sm border border-slate-200/80 overflow-hidden">
         <div class="px-5 py-4 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
-            <h3 class="text-xs font-bold text-slate-800 uppercase tracking-wider">III. Indikator Kepatuhan</h3>
+            <h3 class="text-xs font-bold text-slate-800 uppercase tracking-wider">II. Indikator Kepatuhan</h3>
             <span class="text-xs font-medium text-slate-500">{{ $kepatuhans->count() }} Indikator</span>
         </div>
         <div class="overflow-x-auto">
@@ -348,7 +349,7 @@
                 <tbody class="divide-y divide-slate-100">
                     @forelse($kepatuhans as $idx => $k)
                     @php
-                        $persen = $k->target > 0 ? min(100.0, ($k->realisasi / $k->target) * 100) : 0.0;
+                        $persen = $k->target > 0 ? min(100.0, ($k->realisasi / $k->target) * 100) : 100.0;
                     @endphp
                     <tr class="hover:bg-slate-50/80 transition-colors">
                         <td class="py-2.5 px-3 text-center text-slate-500">{{ $idx + 1 }}</td>
@@ -370,6 +371,25 @@
                     </tr>
                     @endforelse
                 </tbody>
+                @if($kepatuhans->isNotEmpty())
+                <tfoot>
+                    <tr class="bg-slate-100/90 border-t-2 border-slate-300 font-bold text-slate-900">
+                        <td colspan="5" class="py-3 px-4 text-right uppercase tracking-wide text-[11px]">
+                            Total Rata-rata Capaian Kepatuhan ({{ $kepatuhans->count() }} Indikator):
+                        </td>
+                        <td class="py-3 px-3 text-right text-amber-700 font-extrabold">
+                            {{ number_format($kepatuhanAvgPersen ?? 0, 2) }}%
+                        </td>
+                        <td class="py-3 px-3 text-center">
+                            @if($isKepatuhanDisetujui)
+                                <span class="inline-flex px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-700">Disetujui</span>
+                            @else
+                                <span class="inline-flex px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-700">Pending</span>
+                            @endif
+                        </td>
+                    </tr>
+                </tfoot>
+                @endif
             </table>
         </div>
     </div>
@@ -383,12 +403,13 @@
                 <p class="font-bold text-slate-900 underline">{{ $user->nama_lengkap }}</p>
                 <p class="text-slate-500">NIP. {{ $user->nipbaru ?: '-' }}</p>
             </div>
+            @php $signPenilai = $ttdPenilai ?? $penilai; @endphp
             <div>
                 <p class="text-slate-500">Kisaran, {{ date('t') }} {{ $bulanNames[$bulan] }} {{ $tahun }}</p>
                 <p class="text-slate-500">Pejabat Penilai,</p>
                 <div class="h-16"></div>
-                <p class="font-bold text-slate-900 underline">{{ $penilai ? $penilai->nama_lengkap : 'Kepala BPS Kabupaten Asahan' }}</p>
-                <p class="text-slate-500">NIP. {{ $penilai?->nipbaru ?: '-' }}</p>
+                <p class="font-bold text-slate-900 underline">{{ $signPenilai ? $signPenilai->nama_lengkap : 'Kepala BPS Kabupaten Asahan' }}</p>
+                <p class="text-slate-500">NIP. {{ $signPenilai?->nipbaru ?: '-' }}</p>
             </div>
         </div>
     </div>
