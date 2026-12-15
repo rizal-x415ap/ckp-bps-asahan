@@ -149,7 +149,7 @@ class CkpController extends Controller
             if ($t->realisasi) {
                 $akRiil = $t->realisasi->angka_kredit_riil !== null
                     ? (float) $t->realisasi->angka_kredit_riil
-                    : ($targetQty > 0 ? round(($realisasiQty / $targetQty) * $akTarget, 4) : 0.0);
+                    : CkpTarget::hitungAkRealisasi($akTarget, $realisasiQty);
                 $totalAkRealisasi += $akRiil;
             }
         }
@@ -304,7 +304,7 @@ class CkpController extends Controller
             if ($t->realisasi) {
                 $akRiil = $t->realisasi->angka_kredit_riil !== null
                     ? (float) $t->realisasi->angka_kredit_riil
-                    : ($targetQty > 0 ? round(($realisasiQty / $targetQty) * $akTarget, 4) : 0.0);
+                    : CkpTarget::hitungAkRealisasi($akTarget, $realisasiQty);
                 $totalAkRealisasi += $akRiil;
             }
         }

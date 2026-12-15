@@ -712,6 +712,7 @@
         })();
     </script>
 
+    @include('partials.anti_double_submit_js')
     @stack('scripts')
 </body>
 

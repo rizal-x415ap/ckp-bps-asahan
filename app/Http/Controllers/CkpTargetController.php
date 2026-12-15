@@ -35,7 +35,7 @@ class CkpTargetController extends Controller
         } elseif ($user->isKasi()) {
             $subordinates = User::subordinatesFor($user)->orderBy('name', 'asc')->get();
             $hasKasiSubordinates = $subordinates->isNotEmpty();
-            $allUsers = $subordinates->merge(collect([$user]))->unique('id')->values();
+            $allUsers = collect([$user])->merge($subordinates)->unique('id')->values();
             $filterPegawai = null;
         } else {
             // Admin dan Kepala
@@ -68,14 +68,15 @@ class CkpTargetController extends Controller
 
         // Tentukan targetUser yang sedang dilihat/ditetapkan targetnya
         $selectedUserId = $request->input('user_id');
+        $defaultTargetUser = $user->isKasi() ? $user : ($allUsers->first() ?? $user);
         if ($selectedUserId && $candidate = User::with(['pegawai.jabatanFungsional', 'pegawai.golongan'])->find($selectedUserId)) {
             if ($user->isAdmin() || $user->isKepala() || $user->canApproveOrEvaluate($candidate) || $candidate->id === $user->id) {
                 $targetUser = $candidate;
             } else {
-                $targetUser = $allUsers->first() ?? $user;
+                $targetUser = $defaultTargetUser;
             }
         } else {
-            $targetUser = $allUsers->first() ?? $user;
+            $targetUser = $defaultTargetUser;
         }
 
         $targetsQuery = CkpTarget::where('user_id', $targetUser->id)
@@ -156,6 +157,23 @@ class CkpTargetController extends Controller
     public function store(Request $request)
     {
         $user = Auth::user();
+
+        $guardUserId = $user->isStaf() ? $user->id : (int) $request->input('user_id', $user->id);
+        $guardKey = 'ckp_target_store_guard_' . $user->id . '_' . md5(json_encode([
+            'target_user_id' => $guardUserId,
+            'bulan' => (int) $request->input('bulan'),
+            'tahun' => (int) $request->input('tahun'),
+            'skp_tahunan_id' => (int) $request->input('skp_tahunan_id'),
+            'target_kuantitas' => (string) $request->input('target_kuantitas'),
+            'jenis' => (string) $request->input('jenis'),
+        ]));
+        if (!\Illuminate\Support\Facades\Cache::add($guardKey, 1, now()->addSeconds(4))) {
+            return redirect()->route('ckp.target.index', [
+                'user_id' => $guardUserId,
+                'bulan' => (int) $request->input('bulan', date('n')),
+                'tahun' => (int) $request->input('tahun', date('Y')),
+            ])->with('success', 'Target kegiatan berhasil ditambahkan.');
+        }
 
         if ($user->isStaf()) {
             $validated = $request->validate([

@@ -337,7 +337,7 @@
 
                             <td class="py-3 px-3 text-center text-slate-600">{{ number_format($t->angka_kredit, 4) }}</td>
                             <td class="py-3 px-3 text-center font-bold text-blue-600">
-                                {{ number_format($t->realisasi?->angka_kredit_riil ?? $t->angka_kredit, 4) }}
+                                {{ number_format($t->realisasi?->angka_kredit_riil ?? 0, 4) }}
                             </td>
 
                             <!-- Input Keterangan -->

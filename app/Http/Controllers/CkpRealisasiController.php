@@ -122,8 +122,13 @@ class CkpRealisasiController extends Controller
                 $realKuantitas = (float) ($data['realisasi_kuantitas'] ?? 0);
                 $targetKuantitas = (float) $target->target_kuantitas;
 
+                $akTarget = (float) $target->angka_kredit;
+                if ($akTarget <= 0 && $target->masterKegiatan) {
+                    $akTarget = $target->masterKegiatan->getAngkaKreditForJenjang(auth()->user()->jabatanFungsional?->kode);
+                }
+
                 $persen = $targetKuantitas > 0 ? round(($realKuantitas / $targetKuantitas) * 100, 2) : 100.00;
-                $akRiil = $targetKuantitas > 0 ? round(($realKuantitas / $targetKuantitas) * (float) $target->angka_kredit, 4) : (float) $target->angka_kredit;
+                $akRiil = CkpTarget::hitungAkRealisasi($akTarget, $realKuantitas);
 
                 CkpRealisasi::updateOrCreate(
                     ['ckp_target_id' => $target->id],

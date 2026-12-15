@@ -104,13 +104,11 @@ Route::middleware('auth')->group(function () {
         Route::post('/{pegawai}/toggle-kepatuhan', [PegawaiController::class, 'toggleKepatuhan'])->name('toggle-kepatuhan');
         Route::get('/{pegawai}', [PegawaiController::class, 'show'])->name('show');
         
-        // Mutasi / CRUD Pegawai hanya untuk Admin
-        Route::middleware('role:admin')->group(function () {
-            Route::post('/', [PegawaiController::class, 'store'])->name('store');
-            Route::put('/{pegawai}', [PegawaiController::class, 'update'])->name('update');
-            Route::put('/{pegawai}/password', [PegawaiController::class, 'updatePassword'])->name('update-password');
-            Route::delete('/{pegawai}', [PegawaiController::class, 'destroy'])->name('destroy');
-        });
+        // Mutasi / CRUD Pegawai (Admin & Kepala BPS)
+        Route::post('/', [PegawaiController::class, 'store'])->name('store');
+        Route::put('/{pegawai}', [PegawaiController::class, 'update'])->name('update');
+        Route::put('/{pegawai}/password', [PegawaiController::class, 'updatePassword'])->name('update-password');
+        Route::delete('/{pegawai}', [PegawaiController::class, 'destroy'])->name('destroy');
     });
 
     // Master User / Akun Pengguna (Hanya Admin)

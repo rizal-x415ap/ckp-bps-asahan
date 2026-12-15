@@ -25,19 +25,27 @@ window.ckpLinkTimMixin = function (teamsKey, groupsKey, ownMapKey) {
                 ? (this.teamActivityTeams[0].id === null ? 'all' : String(this.teamActivityTeams[0].id))
                 : '';
             this.linkTimOpen = true;
+            if (typeof this.$nextTick === 'function') {
+                this.$nextTick(() => {
+                    if (this.$refs && this.$refs.linkTeamSelect) {
+                        this.$refs.linkTeamSelect.value = this.linkTeamFilter;
+                    }
+                });
+            }
         },
-        get filteredTeamGroups() {
+        filteredTeamGroups() {
             const q = (this.linkSearch || '').toLowerCase().trim();
-            const tf = this.linkTeamFilter;
+            const tf = String(this.linkTeamFilter ?? '').trim();
             return this.teamActivityGroups.filter(grp => {
-                const matchTeam = !tf
-                    || (tf === 'all' && grp.tim_kerja_id === null)
-                    || String(grp.tim_kerja_id) === String(tf);
+                const matchTeam = tf === ''
+                    || (tf === 'all' && (grp.tim_kerja_id === null || grp.tim_kerja_id === undefined))
+                    || String(grp.tim_kerja_id) === tf;
                 const matchText = !q
                     || (grp.uraian_kegiatan && grp.uraian_kegiatan.toLowerCase().includes(q))
                     || (grp.tim_nama && grp.tim_nama.toLowerCase().includes(q))
                     || (grp.tim_singkatan && grp.tim_singkatan.toLowerCase().includes(q))
-                    || (grp.satuan && grp.satuan.toLowerCase().includes(q));
+                    || (grp.satuan && grp.satuan.toLowerCase().includes(q))
+                    || (Array.isArray(grp.members) && grp.members.some(m => (m.user_name || '').toLowerCase().includes(q)));
                 return matchTeam && matchText;
             });
         },
@@ -50,7 +58,7 @@ window.ckpLinkTimMixin = function (teamsKey, groupsKey, ownMapKey) {
             }
         },
         selectAllFilteredTeamGroups() {
-            for (const grp of this.filteredTeamGroups) {
+            for (const grp of this.filteredTeamGroups()) {
                 if (!this.linkSelectedKeys.includes(grp.key)) {
                     this.linkSelectedKeys.push(grp.key);
                 }
@@ -59,7 +67,7 @@ window.ckpLinkTimMixin = function (teamsKey, groupsKey, ownMapKey) {
         clearSelectedTeamGroups() {
             this.linkSelectedKeys = [];
         },
-        get linkPreviewSummary() {
+        linkPreviewSummary() {
             const selected = this.teamActivityGroups.filter(grp => this.linkSelectedKeys.includes(grp.key));
             let sumTarget = 0;
             let sumRealisasi = 0;

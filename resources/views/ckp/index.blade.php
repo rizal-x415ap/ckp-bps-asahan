@@ -276,7 +276,7 @@
                             }
                             $akRiil = $t->realisasi?->angka_kredit_riil !== null 
                                 ? (float)$t->realisasi->angka_kredit_riil 
-                                : ($t->target_kuantitas > 0 ? round(($realQty / $t->target_kuantitas) * $akTarget, 4) : 0.0);
+                                : \App\Models\CkpTarget::hitungAkRealisasi($akTarget, $realQty);
                         @endphp
                         <tr class="hover:bg-slate-50/80 transition-colors">
                             <td class="py-2.5 px-3 text-center text-slate-500">{{ $idx + 1 }}</td>

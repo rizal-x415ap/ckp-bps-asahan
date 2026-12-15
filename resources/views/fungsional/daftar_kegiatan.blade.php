@@ -364,11 +364,11 @@
                 <h4 class="text-xs font-bold text-slate-700 mb-2">Rincian Angka Kredit per Jenjang Jabatan</h4>
                 <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
                     <div class="p-2 rounded-lg bg-slate-50 border border-slate-200">
-                        <span class="text-[10px] text-slate-500 block">Pelaksana</span>
+                        <span class="text-[10px] text-slate-500 block">Pelaksana / Terampil</span>
                         <strong x-text="parseFloat(detailItem.pelaksana || 0).toFixed(4)"></strong>
                     </div>
                     <div class="p-2 rounded-lg bg-slate-50 border border-slate-200">
-                        <span class="text-[10px] text-slate-500 block">Pelaksana Lanjutan</span>
+                        <span class="text-[10px] text-slate-500 block">Pelaksana Lanjutan / Mahir</span>
                         <strong x-text="parseFloat(detailItem.pelaksana_lanjutan || 0).toFixed(4)"></strong>
                     </div>
                     <div class="p-2 rounded-lg bg-slate-50 border border-slate-200">

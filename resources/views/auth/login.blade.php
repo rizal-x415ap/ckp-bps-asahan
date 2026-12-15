@@ -195,5 +195,6 @@
 
     </div>
 
+    @include('partials.anti_double_submit_js')
 </body>
 </html>

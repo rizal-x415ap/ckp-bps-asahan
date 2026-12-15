@@ -44,7 +44,7 @@
              const it = this.items[id];
              if (!it) return '0.0000';
              const qty = Math.max(0, Number(it.realisasi_qty) || 0);
-             const ak = it.target_qty > 0 ? (qty / it.target_qty) * it.ak_target : it.ak_target;
+             const ak = Math.round(((Number(it.ak_target) || 0) * qty) * 10000) / 10000;
              return ak.toFixed(4);
          },
          totalAkTarget() {
@@ -53,7 +53,7 @@
          totalAkRealisasi() {
              return Object.values(this.items).reduce((s, it) => {
                  const qty = Math.max(0, Number(it.realisasi_qty) || 0);
-                 const ak = it.target_qty > 0 ? (qty / it.target_qty) * it.ak_target : it.ak_target;
+                 const ak = Math.round(((Number(it.ak_target) || 0) * qty) * 10000) / 10000;
                  return s + ak;
              }, 0);
          },

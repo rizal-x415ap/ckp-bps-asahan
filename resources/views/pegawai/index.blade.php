@@ -38,7 +38,7 @@
             <p class="text-xs sm:text-sm text-slate-500">Seluruh Pegawai BPS Kabupaten Asahan (1207)</p>
         </div>
         
-        @if(auth()->user()->isAdmin())
+        @if(auth()->user()->isAdmin() || auth()->user()->isKepala())
         <div class="flex items-center gap-2">
             <button @click="tambahModalOpen = true" 
                     class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs sm:text-sm font-semibold shadow-sm transition-all duration-150">
@@ -208,7 +208,7 @@
                                 </form>
                                 @endif
 
-                                @if(auth()->user()->isAdmin() && auth()->id() !== $p->user_id)
+                                @if((auth()->user()->isAdmin() || auth()->user()->isKepala()) && auth()->id() !== $p->user_id)
                                 <form action="{{ route('pegawai.destroy', $p->id) }}" method="POST" class="inline" onsubmit="return confirm('Apakah Anda yakin ingin menghapus data pegawai {{ $p->nama }}?')">
                                     @csrf
                                     @method('DELETE')

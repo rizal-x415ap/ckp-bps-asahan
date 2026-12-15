@@ -519,6 +519,14 @@ class CkpTarget extends Model
     /**
      * Sinkronkan nilai realisasi target Kepala Tim berdasarkan capaian gabungan anggota tim yang tertaut
      */
+    /**
+     * Hitung Angka Kredit Realisasi: AK Target dikali Kuantitas Realisasi
+     */
+    public static function hitungAkRealisasi(float $akTarget, float $realKuantitas): float
+    {
+        return round(max(0.0, $akTarget) * max(0.0, $realKuantitas), 4);
+    }
+
     public function syncRealisasiFromTeam(): void
     {
         $summary = $this->getTeamProgressSummary();
@@ -553,13 +561,8 @@ class CkpTarget extends Model
             $akTarget = $this->masterKegiatan->getAngkaKreditForJenjang($this->user?->jabatanFungsional?->kode);
         }
 
-        if ($targetQty > 0) {
-            $persenQty = round(($leaderRealQty / $targetQty) * 100, 2);
-            $akRiil = round(($leaderRealQty / $targetQty) * $akTarget, 4);
-        } else {
-            $persenQty = 100.0;
-            $akRiil = $akTarget;
-        }
+        $persenQty = $targetQty > 0 ? round(($leaderRealQty / $targetQty) * 100, 2) : 100.0;
+        $akRiil = static::hitungAkRealisasi($akTarget, $leaderRealQty);
 
         $existing = $this->realisasi;
         $owner = $this->user;
@@ -729,9 +732,9 @@ class CkpTarget extends Model
             if ($akTarget <= 0 && $t->masterKegiatan) {
                 $akTarget = $t->masterKegiatan->getAngkaKreditForJenjang($targetUser->jabatanFungsional?->kode);
             }
-            $akRiil = $t->realisasi
+            $akRiil = $t->realisasi && $t->realisasi->angka_kredit_riil !== null
                 ? (float) $t->realisasi->angka_kredit_riil
-                : ($tQty > 0 ? round(($rQty / $tQty) * $akTarget, 4) : $akTarget);
+                : static::hitungAkRealisasi($akTarget, $rQty);
 
             $totalKualitas += $kualitas;
             $count++;

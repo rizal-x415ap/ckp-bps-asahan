@@ -192,7 +192,7 @@ class KepatuhanController extends Controller
                     if ($t->realisasi) {
                         $akRiil = $t->realisasi->angka_kredit_riil !== null
                             ? (float) $t->realisasi->angka_kredit_riil
-                            : ($tq > 0 ? round(($rq / $tq) * $akTarget, 4) : 0.0);
+                            : \App\Models\CkpTarget::hitungAkRealisasi($akTarget, $rq);
                         $totalAkRiil += $akRiil;
                     }
                 }

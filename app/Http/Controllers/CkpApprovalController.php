@@ -327,7 +327,7 @@ class CkpApprovalController extends Controller
             if ($akTarget <= 0 && $t->masterKegiatan) {
                 $akTarget = $t->masterKegiatan->getAngkaKreditForJenjang($user->jabatanFungsional?->kode);
             }
-            $akRiil = $tQty > 0 ? round(($rQty / $tQty) * $akTarget, 4) : $akTarget;
+            $akRiil = CkpTarget::hitungAkRealisasi($akTarget, $rQty);
 
             CkpRealisasi::updateOrCreate(
                 ['ckp_target_id' => $t->id],

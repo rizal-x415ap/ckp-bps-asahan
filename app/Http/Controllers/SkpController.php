@@ -290,6 +290,18 @@ class SkpController extends Controller
 
         $tglSkp = $request->tgl_skp ?: date("{$request->tahun}-01-02");
 
+        $guardKey = 'skp_store_guard_' . $user->id . '_' . md5(json_encode([
+            'target_user_id' => $targetUser->id,
+            'tahun' => (int) $request->tahun,
+            'tim_kerja_id' => $timKerjaId,
+            'master_kegiatan_id' => $request->master_kegiatan_id,
+            'kegiatan' => $kegiatan,
+            'target_kuantitas' => (string) $request->target_kuantitas,
+        ]));
+        if (!\Illuminate\Support\Facades\Cache::add($guardKey, 1, now()->addSeconds(4))) {
+            return back()->with('success', 'Sasaran Kinerja Pegawai (SKP) tahunan berhasil ditambahkan.');
+        }
+
         SkpTahunan::create([
             'user_id' => $targetUser->id,
             'tahun' => $request->tahun,

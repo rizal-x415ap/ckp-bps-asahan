@@ -38,12 +38,16 @@
             <!-- Filter Tim & Pencarian Nama Kegiatan -->
             <div class="grid grid-cols-1 sm:grid-cols-12 gap-2">
                 <div class="sm:col-span-4">
-                    <select x-model="linkTeamFilter"
+                    <select x-ref="linkTeamSelect"
+                            x-model="linkTeamFilter"
+                            @change="linkTeamFilter = $event.target.value"
                             class="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-semibold text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:bg-white">
                         <option value="">Semua Tim yang Dipimpin</option>
-                        <template x-for="tim in teamActivityTeams" :key="'tim-opt-' + (tim.id ?? 'all')">
-                            <option :value="tim.id === null ? 'all' : String(tim.id)" x-text="tim.singkatan + ' — ' + tim.nama"></option>
-                        </template>
+                        @foreach(($teamPickerData['teams'] ?? []) as $tim)
+                            <option value="{{ ($tim['id'] ?? null) === null ? 'all' : $tim['id'] }}">
+                                {{ $tim['singkatan'] }} &mdash; {{ $tim['nama'] }}
+                            </option>
+                        @endforeach
                     </select>
                 </div>
                 <div class="sm:col-span-5 relative">
@@ -52,6 +56,7 @@
                     </div>
                     <input type="text"
                            x-model="linkSearch"
+                           @keydown.enter.prevent
                            placeholder="Cari nama kegiatan atau tim..."
                            class="w-full pl-9 pr-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:bg-white">
                 </div>
@@ -72,24 +77,24 @@
 
             <!-- Live Summary Preview -->
             <div class="p-3 rounded-xl border text-xs transition-colors"
-                 :class="linkPreviewSummary.count > 0 ? 'bg-indigo-50/70 border-indigo-200 text-indigo-950' : 'bg-slate-50 border-slate-200 text-slate-600'">
-                <template x-if="linkPreviewSummary.count > 0">
+                 :class="linkPreviewSummary().count > 0 ? 'bg-indigo-50/70 border-indigo-200 text-indigo-950' : 'bg-slate-50 border-slate-200 text-slate-600'">
+                <template x-if="linkPreviewSummary().count > 0">
                     <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                         <div>
-                            <span class="font-bold text-indigo-800" x-text="linkPreviewSummary.count + ' kegiatan tim dipilih'"></span>
+                            <span class="font-bold text-indigo-800" x-text="linkPreviewSummary().count + ' kegiatan tim dipilih'"></span>
                             <span class="text-indigo-700 mx-1">&bull;</span>
-                            <span>Cakupan: <strong x-text="linkPreviewSummary.memberCount"></strong> anggota</span>
+                            <span>Cakupan: <strong x-text="linkPreviewSummary().memberCount"></strong> anggota</span>
                             <span class="text-indigo-700 mx-1">&bull;</span>
-                            <span>Total Realisasi Tim: <strong x-text="linkPreviewSummary.sumRealisasi"></strong> (Target: <strong x-text="linkPreviewSummary.sumTarget"></strong>)</span>
+                            <span>Total Realisasi Tim: <strong x-text="linkPreviewSummary().sumRealisasi"></strong> (Target: <strong x-text="linkPreviewSummary().sumTarget"></strong>)</span>
                         </div>
                         <div class="px-2.5 py-1 rounded-lg bg-white border border-indigo-200 text-indigo-800 font-semibold shrink-0">
                             Realisasi / Target Anda:
-                            <strong x-text="linkPreviewSummary.estimasiRealisasi"></strong>
-                            / <strong x-text="linkPreviewSummary.sumTarget > 0 ? linkPreviewSummary.sumTarget : linkTargetKuantitas"></strong>
+                            <strong x-text="linkPreviewSummary().estimasiRealisasi"></strong>
+                            / <strong x-text="linkPreviewSummary().sumTarget > 0 ? linkPreviewSummary().sumTarget : linkTargetKuantitas"></strong>
                         </div>
                     </div>
                 </template>
-                <template x-if="linkPreviewSummary.count === 0">
+                <template x-if="linkPreviewSummary().count === 0">
                     <div>
                         Tidak ada kegiatan tim dipilih &mdash; realisasi untuk target ini akan diisi <strong>secara manual</strong>.
                     </div>
@@ -98,13 +103,13 @@
 
             <!-- Daftar Grup (Tim + Nama Kegiatan) -->
             <div class="max-h-72 overflow-y-auto rounded-xl border border-slate-200 divide-y divide-slate-100">
-                <template x-if="filteredTeamGroups.length === 0">
+                <template x-if="filteredTeamGroups().length === 0">
                     <div class="p-6 text-center text-xs text-slate-400">
                         Belum ada kegiatan anggota tim pada bulan/tahun ini atau sesuai filter pencarian.
                     </div>
                 </template>
 
-                <template x-for="grp in filteredTeamGroups" :key="'grp-' + grp.key">
+                <template x-for="grp in filteredTeamGroups()" :key="'grp-' + grp.key">
                     <div class="transition-colors"
                          :class="linkSelectedKeys.includes(grp.key) ? 'bg-blue-50/60 hover:bg-blue-50' : 'bg-white hover:bg-slate-50'"
                          x-data="{ showMembers: false }">

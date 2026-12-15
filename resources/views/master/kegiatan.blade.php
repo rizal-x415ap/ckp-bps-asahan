@@ -219,7 +219,7 @@
                                 <input type="number" step="0.0001" min="0" name="pelaksana" value="0.0000" class="w-full px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 text-xs font-mono">
                             </div>
                             <div>
-                                <label class="block text-[11px] font-medium text-slate-600 mb-0.5">Pelaksana Lanjutan</label>
+                                <label class="block text-[11px] font-medium text-slate-600 mb-0.5">Pelaksana Lanjutan / Mahir</label>
                                 <input type="number" step="0.0001" min="0" name="pelaksana_lanjutan" value="0.0000" class="w-full px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 text-xs font-mono">
                             </div>
                             <div>
@@ -319,7 +319,7 @@
                                 <input type="number" step="0.0001" min="0" name="pelaksana" x-model="editData.pelaksana" class="w-full px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 text-xs font-mono">
                             </div>
                             <div>
-                                <label class="block text-[11px] font-medium text-slate-600 mb-0.5">Pelaksana Lanjutan</label>
+                                <label class="block text-[11px] font-medium text-slate-600 mb-0.5">Pelaksana Lanjutan / Mahir</label>
                                 <input type="number" step="0.0001" min="0" name="pelaksana_lanjutan" x-model="editData.pelaksana_lanjutan" class="w-full px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 text-xs font-mono">
                             </div>
                             <div>

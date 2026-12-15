@@ -102,9 +102,31 @@
             font-size: 12px;
             margin-right: 6px;
         }
+        @page {
+            margin: 12mm 14mm 15mm 14mm;
+            @top-left { content: ""; }
+            @top-center { content: ""; }
+            @top-right { content: ""; }
+            @bottom-left { content: ""; }
+            @bottom-center { content: ""; }
+            @bottom-right {
+                content: "Halaman " counter(page) " dari " counter(pages);
+                font-family: Arial, Helvetica, sans-serif;
+                font-size: 9px;
+                color: #475569;
+            }
+        }
         @media print {
+            * {
+                -webkit-print-color-adjust: exact !important;
+                print-color-adjust: exact !important;
+                color-adjust: exact !important;
+            }
             .no-print { display: none !important; }
             body { margin: 0; }
+            thead { display: table-header-group; }
+            tfoot { display: table-row-group; }
+            tr { page-break-inside: avoid; break-inside: avoid; }
         }
     </style>
 </head>
@@ -115,11 +137,10 @@
         <button onclick="window.print()" class="btn-print">&Downarrow; Cetak / Simpan PDF (Ctrl + P)</button>
     </div>
 
-    <div class="header">
-        <h2>CAPAIAN KINERJA PEGAWAI (CKP-R)</h2>
-        <h3>BADAN PUSAT STATISTIK KABUPATEN ASAHAN</h3>
-        <h3>Bulan: {{ $bulanNames[$bulan] }} {{ $tahun }}</h3>
-    </div>
+    @include('ckp.cetak.partials.kop_header', [
+        'title' => 'CAPAIAN KINERJA PEGAWAI (CKP-R)',
+        'subtitle' => 'Bulan: ' . $bulanNames[$bulan] . ' ' . $tahun,
+    ])
 
     <table class="info-table">
         <tr>
