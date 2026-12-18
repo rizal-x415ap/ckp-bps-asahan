@@ -18,6 +18,7 @@
 
     <!-- Tailwind & Scripts via Vite -->
     @vite(['resources/css/app.css', 'resources/js/app.js'])
+    @livewireStyles
 
     <style>
         body { font-family: 'Inter', sans-serif; }
@@ -195,6 +196,7 @@
 
     </div>
 
+    @livewireScripts
     @include('partials.anti_double_submit_js')
 </body>
 </html>

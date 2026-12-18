@@ -366,78 +366,99 @@
     $kasiTrendJson = $teamTrendChartData ?? ['labels' => [], 'ckp' => [], 'kepatuhan' => []];
     $kasiStatusJson = $teamStatusDistribution ?? ['disetujui' => 0, 'diajukan' => 0, 'draft' => 0, 'belum_isi' => 0];
 @endphp
-<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
 <script>
-document.addEventListener('DOMContentLoaded', function () {
-    if (typeof Chart === 'undefined') return;
+(function () {
+    let trendData = @json($kasiTrendJson);
+    let statusDist = @json($kasiStatusJson);
 
-    const trendData = @json($kasiTrendJson);
-    const statusDist = @json($kasiStatusJson);
+    function renderKasiCharts(payload = null) {
+        if (payload) {
+            if (payload.teamTrendChartData) trendData = payload.teamTrendChartData;
+            if (payload.teamStatusDistribution) statusDist = payload.teamStatusDistribution;
+        }
+        if (typeof Chart === 'undefined') return;
 
-    const trendCtx = document.getElementById('kasiTrendChart');
-    if (trendCtx) {
-        new Chart(trendCtx, {
-            type: 'line',
-            data: {
-                labels: trendData.labels,
-                datasets: [
-                    {
-                        label: 'Rata-rata CKP Tim',
-                        data: trendData.ckp,
-                        borderColor: '#2563eb',
-                        backgroundColor: 'rgba(37, 99, 235, 0.10)',
-                        fill: true,
-                        tension: 0.35,
-                        spanGaps: true,
-                        pointRadius: 4,
-                        pointBackgroundColor: '#2563eb',
-                    },
-                    {
-                        label: 'Rata-rata Kepatuhan Tim',
-                        data: trendData.kepatuhan,
-                        borderColor: '#10b981',
-                        fill: false,
-                        tension: 0.35,
-                        spanGaps: true,
-                        borderDash: [5, 4],
-                        pointRadius: 4,
-                        pointBackgroundColor: '#10b981',
+        const trendCtx = document.getElementById('kasiTrendChart');
+        if (trendCtx) {
+            Chart.getChart(trendCtx)?.destroy();
+            new Chart(trendCtx, {
+                type: 'line',
+                data: {
+                    labels: trendData.labels,
+                    datasets: [
+                        {
+                            label: 'Rata-rata CKP Tim',
+                            data: trendData.ckp,
+                            borderColor: '#2563eb',
+                            backgroundColor: 'rgba(37, 99, 235, 0.10)',
+                            fill: true,
+                            tension: 0.35,
+                            spanGaps: true,
+                            pointRadius: 4,
+                            pointBackgroundColor: '#2563eb',
+                        },
+                        {
+                            label: 'Rata-rata Kepatuhan Tim',
+                            data: trendData.kepatuhan,
+                            borderColor: '#10b981',
+                            fill: false,
+                            tension: 0.35,
+                            spanGaps: true,
+                            borderDash: [5, 4],
+                            pointRadius: 4,
+                            pointBackgroundColor: '#10b981',
+                        }
+                    ]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: { legend: { position: 'top', align: 'end', labels: { boxWidth: 12, font: { size: 11 } } } },
+                    scales: {
+                        y: { beginAtZero: true, max: 105, ticks: { font: { size: 11 } }, grid: { color: '#f1f5f9' } },
+                        x: { ticks: { font: { size: 11 } }, grid: { display: false } }
                     }
-                ]
-            },
-            options: {
-                responsive: true,
-                maintainAspectRatio: false,
-                plugins: { legend: { position: 'top', align: 'end', labels: { boxWidth: 12, font: { size: 11 } } } },
-                scales: {
-                    y: { beginAtZero: true, max: 105, ticks: { font: { size: 11 } }, grid: { color: '#f1f5f9' } },
-                    x: { ticks: { font: { size: 11 } }, grid: { display: false } }
                 }
-            }
-        });
+            });
+        }
+
+        const statusCtx = document.getElementById('kasiStatusChart');
+        if (statusCtx) {
+            Chart.getChart(statusCtx)?.destroy();
+            new Chart(statusCtx, {
+                type: 'doughnut',
+                data: {
+                    labels: ['Disetujui', 'Diajukan', 'Draft', 'Belum Isi'],
+                    datasets: [{
+                        data: [statusDist.disetujui || 0, statusDist.diajukan || 0, statusDist.draft || 0, statusDist.belum_isi || 0],
+                        backgroundColor: ['#10b981', '#f59e0b', '#3b82f6', '#cbd5e1'],
+                        borderWidth: 2,
+                        borderColor: '#ffffff'
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    cutout: '66%',
+                    plugins: { legend: { display: false } }
+                }
+            });
+        }
     }
 
-    const statusCtx = document.getElementById('kasiStatusChart');
-    if (statusCtx) {
-        new Chart(statusCtx, {
-            type: 'doughnut',
-            data: {
-                labels: ['Disetujui', 'Diajukan', 'Draft', 'Belum Isi'],
-                datasets: [{
-                    data: [statusDist.disetujui || 0, statusDist.diajukan || 0, statusDist.draft || 0, statusDist.belum_isi || 0],
-                    backgroundColor: ['#10b981', '#f59e0b', '#3b82f6', '#cbd5e1'],
-                    borderWidth: 2,
-                    borderColor: '#ffffff'
-                }]
-            },
-            options: {
-                responsive: true,
-                maintainAspectRatio: false,
-                cutout: '66%',
-                plugins: { legend: { display: false } }
-            }
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', () => renderKasiCharts(), { once: true });
+    } else {
+        renderKasiCharts();
+    }
+    document.addEventListener('livewire:navigated', () => renderKasiCharts(), { once: true });
+    if (!window.__kasiDashboardChartListener) {
+        window.__kasiDashboardChartListener = true;
+        window.addEventListener('dashboard-updated', (e) => {
+            const d = Array.isArray(e.detail) ? e.detail[0] : e.detail;
+            setTimeout(() => renderKasiCharts(d), 20);
         });
     }
-});
+})();
 </script>
 @endpush

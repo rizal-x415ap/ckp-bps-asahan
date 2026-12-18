@@ -144,71 +144,7 @@ class KepatuhanController extends Controller
 
         // Sinkronisasi penilaian capaian kepatuhan & capaian kinerja jika sudah ada penilaian
         foreach ($affectedMonths as $m) {
-            $allKep = CkpKepatuhan::where('user_id', $m['user_id'])
-                ->where('bulan', $m['bulan'])
-                ->where('tahun', $m['tahun'])
-                ->get();
-
-            $totalPersenKepatuhan = 0.0;
-            foreach ($allKep as $k) {
-                $tKep = (float) $k->target;
-                $rKep = (float) $k->realisasi;
-                $totalPersenKepatuhan += ($tKep > 0 ? min(100.0, ($rKep / $tKep) * 100) : 100.0);
-            }
-            $avgKepatuhan = $allKep->count() > 0 ? ($totalPersenKepatuhan / $allKep->count()) : 100.0;
-
-            // Pastikan CkpPenilaian ada dan tersinkron
-            $penilaian = CkpPenilaian::firstOrCreate(
-                ['user_id' => $m['user_id'], 'bulan' => $m['bulan'], 'tahun' => $m['tahun']],
-                ['status_target' => 'draft', 'status_realisasi' => 'draft']
-            );
-
-            $penilaian->capaian_kepatuhan = round($avgKepatuhan, 2);
-
-            if ($penilaian->status_realisasi === 'disetujui') {
-                $targets = CkpTarget::where('user_id', $m['user_id'])
-                    ->where('bulan', $m['bulan'])
-                    ->where('tahun', $m['tahun'])
-                    ->with(['realisasi', 'masterKegiatan'])
-                    ->get();
-
-                $persenQty = [];
-                $totalAkTarget = 0.0;
-                $totalAkRiil = 0.0;
-
-                foreach ($targets as $t) {
-                    $tq = (float) $t->target_kuantitas;
-                    $rq = (float) ($t->realisasi?->realisasi_kuantitas ?? 0);
-                    if ($tq > 0) {
-                        $persenQty[] = min(100.0, ($rq / $tq) * 100);
-                    }
-
-                    $akTarget = (float) $t->angka_kredit;
-                    if ($akTarget <= 0 && $t->masterKegiatan) {
-                        $akTarget = $t->masterKegiatan->getAngkaKreditForJenjang($penilaian->user?->jabatanFungsional?->kode);
-                    }
-                    $totalAkTarget += $akTarget;
-
-                    if ($t->realisasi) {
-                        $akRiil = $t->realisasi->angka_kredit_riil !== null
-                            ? (float) $t->realisasi->angka_kredit_riil
-                            : \App\Models\CkpTarget::hitungAkRealisasi($akTarget, $rq);
-                        $totalAkRiil += $akRiil;
-                    }
-                }
-
-                $avgQty = count($persenQty) > 0 ? (array_sum($persenQty) / count($persenQty)) : 0.0;
-                $avgKual = (float) $penilaian->rata_kualitas;
-
-                // Beban Kerja (AK) (Maksimal 20 Poin) berdasarkan interval per Jabatan Fungsional
-                $bebanKerja = MasterBebanKerja::hitungPoin((float) $totalAkRiil, $penilaian->user?->jabatan_fungsional_id);
-
-                $kepatuhanPoin = 0.10 * $avgKepatuhan;
-                $penilaian->capaian_kinerja = round((0.35 * $avgQty) + (0.35 * $avgKual) + $bebanKerja + $kepatuhanPoin, 2);
-                $penilaian->total_angka_kredit = $totalAkRiil;
-            }
-
-            $penilaian->save();
+            CkpKepatuhan::syncPenilaianSummary((int) $m['user_id'], (int) $m['bulan'], (int) $m['tahun']);
         }
 
         $redirectParams = [

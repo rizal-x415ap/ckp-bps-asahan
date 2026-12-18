@@ -222,88 +222,109 @@
     $stafTrendJson = $myTrendChartData ?? ['labels' => [], 'ckp' => [], 'kepatuhan' => []];
     $stafFourJson = $myFourElements ?? ['kuantitas' => 0, 'kualitas' => 0, 'beban_kerja' => 0, 'kepatuhan' => 0];
 @endphp
-<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
 <script>
-document.addEventListener('DOMContentLoaded', function () {
-    if (typeof Chart === 'undefined') return;
+(function () {
+    let trendData = @json($stafTrendJson);
+    let fourEl = @json($stafFourJson);
 
-    const trendData = @json($stafTrendJson);
-    const fourEl = @json($stafFourJson);
+    function renderStafCharts(payload = null) {
+        if (payload) {
+            if (payload.myTrendChartData) trendData = payload.myTrendChartData;
+            if (payload.myFourElements) fourEl = payload.myFourElements;
+        }
+        if (typeof Chart === 'undefined') return;
 
-    const trendCtx = document.getElementById('stafTrendChart');
-    if (trendCtx) {
-        new Chart(trendCtx, {
-            type: 'line',
-            data: {
-                labels: trendData.labels,
-                datasets: [
-                    {
-                        label: 'Nilai CKP',
-                        data: trendData.ckp,
-                        borderColor: '#2563eb',
-                        backgroundColor: 'rgba(37, 99, 235, 0.10)',
-                        fill: true,
-                        tension: 0.35,
-                        spanGaps: true,
-                        pointRadius: 4,
-                        pointBackgroundColor: '#2563eb',
-                    },
-                    {
-                        label: 'Skor Kepatuhan',
-                        data: trendData.kepatuhan,
-                        borderColor: '#10b981',
-                        fill: false,
-                        tension: 0.35,
-                        spanGaps: true,
-                        borderDash: [5, 4],
-                        pointRadius: 4,
-                        pointBackgroundColor: '#10b981',
+        const trendCtx = document.getElementById('stafTrendChart');
+        if (trendCtx) {
+            Chart.getChart(trendCtx)?.destroy();
+            new Chart(trendCtx, {
+                type: 'line',
+                data: {
+                    labels: trendData.labels,
+                    datasets: [
+                        {
+                            label: 'Nilai CKP',
+                            data: trendData.ckp,
+                            borderColor: '#2563eb',
+                            backgroundColor: 'rgba(37, 99, 235, 0.10)',
+                            fill: true,
+                            tension: 0.35,
+                            spanGaps: true,
+                            pointRadius: 4,
+                            pointBackgroundColor: '#2563eb',
+                        },
+                        {
+                            label: 'Skor Kepatuhan',
+                            data: trendData.kepatuhan,
+                            borderColor: '#10b981',
+                            fill: false,
+                            tension: 0.35,
+                            spanGaps: true,
+                            borderDash: [5, 4],
+                            pointRadius: 4,
+                            pointBackgroundColor: '#10b981',
+                        }
+                    ]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: { legend: { position: 'top', align: 'end', labels: { boxWidth: 12, font: { size: 11 } } } },
+                    scales: {
+                        y: { beginAtZero: true, max: 105, ticks: { font: { size: 11 } }, grid: { color: '#f1f5f9' } },
+                        x: { ticks: { font: { size: 11 } }, grid: { display: false } }
                     }
-                ]
-            },
-            options: {
-                responsive: true,
-                maintainAspectRatio: false,
-                plugins: { legend: { position: 'top', align: 'end', labels: { boxWidth: 12, font: { size: 11 } } } },
-                scales: {
-                    y: { beginAtZero: true, max: 105, ticks: { font: { size: 11 } }, grid: { color: '#f1f5f9' } },
-                    x: { ticks: { font: { size: 11 } }, grid: { display: false } }
                 }
-            }
-        });
+            });
+        }
+
+        const fourCtx = document.getElementById('stafFourElementsChart');
+        if (fourCtx) {
+            Chart.getChart(fourCtx)?.destroy();
+            new Chart(fourCtx, {
+                type: 'bar',
+                data: {
+                    labels: ['Kuantitas (35)', 'Kualitas (35)', 'Beban Kerja AK (20)', 'Kepatuhan (10)'],
+                    datasets: [{
+                        label: 'Poin Capaian',
+                        data: [
+                            fourEl.kuantitas || 0,
+                            fourEl.kualitas || 0,
+                            fourEl.beban_kerja || 0,
+                            fourEl.kepatuhan || 0
+                        ],
+                        backgroundColor: ['#3b82f6', '#10b981', '#6366f1', '#f59e0b'],
+                        borderRadius: 6,
+                        barThickness: 20
+                    }]
+                },
+                options: {
+                    indexAxis: 'y',
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: { legend: { display: false } },
+                    scales: {
+                        x: { beginAtZero: true, max: 35, ticks: { font: { size: 11 } }, grid: { color: '#f1f5f9' } },
+                        y: { ticks: { font: { size: 11, weight: 'bold' } }, grid: { display: false } }
+                    }
+                }
+            });
+        }
     }
 
-    const fourCtx = document.getElementById('stafFourElementsChart');
-    if (fourCtx) {
-        new Chart(fourCtx, {
-            type: 'bar',
-            data: {
-                labels: ['Kuantitas (35)', 'Kualitas (35)', 'Beban Kerja AK (20)', 'Kepatuhan (10)'],
-                datasets: [{
-                    label: 'Poin Capaian',
-                    data: [
-                        fourEl.kuantitas || 0,
-                        fourEl.kualitas || 0,
-                        fourEl.beban_kerja || 0,
-                        fourEl.kepatuhan || 0
-                    ],
-                    backgroundColor: ['#3b82f6', '#10b981', '#6366f1', '#f59e0b'],
-                    borderRadius: 6,
-                    barThickness: 20
-                }]
-            },
-            options: {
-                indexAxis: 'y',
-                responsive: true,
-                maintainAspectRatio: false,
-                plugins: { legend: { display: false } },
-                scales: {
-                    x: { beginAtZero: true, max: 35, ticks: { font: { size: 11 } }, grid: { color: '#f1f5f9' } },
-                    y: { ticks: { font: { size: 11, weight: 'bold' } }, grid: { display: false } }
-                }
-            }
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', () => renderStafCharts(), { once: true });
+    } else {
+        renderStafCharts();
+    }
+    document.addEventListener('livewire:navigated', () => renderStafCharts(), { once: true });
+    if (!window.__stafDashboardChartListener) {
+        window.__stafDashboardChartListener = true;
+        window.addEventListener('dashboard-updated', (e) => {
+            const d = Array.isArray(e.detail) ? e.detail[0] : e.detail;
+            setTimeout(() => renderStafCharts(d), 20);
         });
     }
-});
+})();
 </script>
 @endpush

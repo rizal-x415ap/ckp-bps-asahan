@@ -1,5 +1,3 @@
-import Alpine from 'alpinejs';
+// Alpine.js sudah dibundel dan dijalankan otomatis oleh Livewire (@livewireScripts).
 
-window.Alpine = Alpine;
-Alpine.start();
 

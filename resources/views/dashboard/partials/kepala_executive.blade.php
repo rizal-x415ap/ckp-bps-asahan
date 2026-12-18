@@ -429,122 +429,145 @@
     $statusDistJson = $statusDistribution ?? ['disetujui' => 0, 'diajukan' => 0, 'draft' => 0, 'belum_isi' => 0];
     $teamChartJson = $teamChartData ?? ['hasScores' => false, 'labels' => [], 'avgCkp' => [], 'completionPct' => []];
 @endphp
-<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
 <script>
-document.addEventListener('DOMContentLoaded', function () {
-    if (typeof Chart === 'undefined') return;
+(function () {
+    let trendData = @json($trendChartJson);
+    let statusDist = @json($statusDistJson);
+    let teamData = @json($teamChartJson);
 
-    const trendData = @json($trendChartJson);
-    const statusDist = @json($statusDistJson);
-    const teamData = @json($teamChartJson);
+    function renderKepalaCharts(payload = null) {
+        if (payload) {
+            if (payload.trendChartData) trendData = payload.trendChartData;
+            if (payload.statusDistribution) statusDist = payload.statusDistribution;
+            if (payload.teamChartData) teamData = payload.teamChartData;
+        }
+        if (typeof Chart === 'undefined') return;
 
-    // 1. Line Chart: Tren Kinerja & Kepatuhan Bulanan
-    const trendCtx = document.getElementById('kepalaTrendChart');
-    if (trendCtx) {
-        new Chart(trendCtx, {
-            type: 'line',
-            data: {
-                labels: trendData.labels,
-                datasets: [
-                    {
-                        label: 'Rata-rata CKP',
-                        data: trendData.ckp,
-                        borderColor: '#2563eb',
-                        backgroundColor: 'rgba(37, 99, 235, 0.10)',
-                        fill: true,
-                        tension: 0.35,
-                        spanGaps: true,
-                        pointRadius: 4,
-                        pointBackgroundColor: '#2563eb',
+        // 1. Line Chart: Tren Kinerja & Kepatuhan Bulanan
+        const trendCtx = document.getElementById('kepalaTrendChart');
+        if (trendCtx) {
+            Chart.getChart(trendCtx)?.destroy();
+            new Chart(trendCtx, {
+                type: 'line',
+                data: {
+                    labels: trendData.labels,
+                    datasets: [
+                        {
+                            label: 'Rata-rata CKP',
+                            data: trendData.ckp,
+                            borderColor: '#2563eb',
+                            backgroundColor: 'rgba(37, 99, 235, 0.10)',
+                            fill: true,
+                            tension: 0.35,
+                            spanGaps: true,
+                            pointRadius: 4,
+                            pointBackgroundColor: '#2563eb',
+                        },
+                        {
+                            label: 'Rata-rata Kepatuhan',
+                            data: trendData.kepatuhan,
+                            borderColor: '#10b981',
+                            backgroundColor: 'rgba(16, 185, 129, 0.06)',
+                            fill: false,
+                            tension: 0.35,
+                            spanGaps: true,
+                            borderDash: [5, 4],
+                            pointRadius: 4,
+                            pointBackgroundColor: '#10b981',
+                        }
+                    ]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: { position: 'top', align: 'end', labels: { boxWidth: 12, font: { size: 11 } } }
                     },
-                    {
-                        label: 'Rata-rata Kepatuhan',
-                        data: trendData.kepatuhan,
-                        borderColor: '#10b981',
-                        backgroundColor: 'rgba(16, 185, 129, 0.06)',
-                        fill: false,
-                        tension: 0.35,
-                        spanGaps: true,
-                        borderDash: [5, 4],
-                        pointRadius: 4,
-                        pointBackgroundColor: '#10b981',
+                    scales: {
+                        y: { beginAtZero: true, max: 105, ticks: { font: { size: 11 } }, grid: { color: '#f1f5f9' } },
+                        x: { ticks: { font: { size: 11 } }, grid: { display: false } }
                     }
-                ]
-            },
-            options: {
-                responsive: true,
-                maintainAspectRatio: false,
-                plugins: {
-                    legend: { position: 'top', align: 'end', labels: { boxWidth: 12, font: { size: 11 } } }
-                },
-                scales: {
-                    y: { beginAtZero: true, max: 105, ticks: { font: { size: 11 } }, grid: { color: '#f1f5f9' } },
-                    x: { ticks: { font: { size: 11 } }, grid: { display: false } }
                 }
-            }
-        });
+            });
+        }
+
+        // 2. Doughnut Chart: Distribusi Status CKP Pegawai
+        const statusCtx = document.getElementById('kepalaStatusChart');
+        if (statusCtx) {
+            Chart.getChart(statusCtx)?.destroy();
+            new Chart(statusCtx, {
+                type: 'doughnut',
+                data: {
+                    labels: ['Disetujui', 'Diajukan', 'Draft', 'Belum Isi'],
+                    datasets: [{
+                        data: [
+                            statusDist.disetujui || 0,
+                            statusDist.diajukan || 0,
+                            statusDist.draft || 0,
+                            statusDist.belum_isi || 0
+                        ],
+                        backgroundColor: ['#10b981', '#f59e0b', '#3b82f6', '#cbd5e1'],
+                        borderWidth: 2,
+                        borderColor: '#ffffff'
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    cutout: '66%',
+                    plugins: {
+                        legend: { display: false }
+                    }
+                }
+            });
+        }
+
+        // 3. Horizontal Bar Chart: Perbandingan Tim Kerja
+        const teamCtx = document.getElementById('kepalaTeamChart');
+        if (teamCtx && teamData.labels && teamData.labels.length > 0) {
+            Chart.getChart(teamCtx)?.destroy();
+            const useScores = !!teamData.hasScores;
+            new Chart(teamCtx, {
+                type: 'bar',
+                data: {
+                    labels: teamData.labels,
+                    datasets: [{
+                        label: useScores ? 'Rata-rata Nilai CKP' : 'Progres Penyelesaian CKP-R (%)',
+                        data: useScores ? teamData.avgCkp : teamData.completionPct,
+                        backgroundColor: useScores ? 'rgba(79, 70, 229, 0.85)' : 'rgba(16, 185, 129, 0.85)',
+                        borderRadius: 6,
+                        barThickness: 16
+                    }]
+                },
+                options: {
+                    indexAxis: 'y',
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: { display: false }
+                    },
+                    scales: {
+                        x: { beginAtZero: true, max: 100, ticks: { font: { size: 11 } }, grid: { color: '#f1f5f9' } },
+                        y: { ticks: { font: { size: 11, weight: 'bold' } }, grid: { display: false } }
+                    }
+                }
+            });
+        }
     }
 
-    // 2. Doughnut Chart: Distribusi Status CKP Pegawai
-    const statusCtx = document.getElementById('kepalaStatusChart');
-    if (statusCtx) {
-        new Chart(statusCtx, {
-            type: 'doughnut',
-            data: {
-                labels: ['Disetujui', 'Diajukan', 'Draft', 'Belum Isi'],
-                datasets: [{
-                    data: [
-                        statusDist.disetujui || 0,
-                        statusDist.diajukan || 0,
-                        statusDist.draft || 0,
-                        statusDist.belum_isi || 0
-                    ],
-                    backgroundColor: ['#10b981', '#f59e0b', '#3b82f6', '#cbd5e1'],
-                    borderWidth: 2,
-                    borderColor: '#ffffff'
-                }]
-            },
-            options: {
-                responsive: true,
-                maintainAspectRatio: false,
-                cutout: '66%',
-                plugins: {
-                    legend: { display: false }
-                }
-            }
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', () => renderKepalaCharts(), { once: true });
+    } else {
+        renderKepalaCharts();
+    }
+    document.addEventListener('livewire:navigated', () => renderKepalaCharts(), { once: true });
+    if (!window.__kepalaDashboardChartListener) {
+        window.__kepalaDashboardChartListener = true;
+        window.addEventListener('dashboard-updated', (e) => {
+            const d = Array.isArray(e.detail) ? e.detail[0] : e.detail;
+            setTimeout(() => renderKepalaCharts(d), 20);
         });
     }
-
-    // 3. Horizontal Bar Chart: Perbandingan Tim Kerja
-    const teamCtx = document.getElementById('kepalaTeamChart');
-    if (teamCtx && teamData.labels && teamData.labels.length > 0) {
-        const useScores = !!teamData.hasScores;
-        new Chart(teamCtx, {
-            type: 'bar',
-            data: {
-                labels: teamData.labels,
-                datasets: [{
-                    label: useScores ? 'Rata-rata Nilai CKP' : 'Progres Penyelesaian CKP-R (%)',
-                    data: useScores ? teamData.avgCkp : teamData.completionPct,
-                    backgroundColor: useScores ? 'rgba(79, 70, 229, 0.85)' : 'rgba(16, 185, 129, 0.85)',
-                    borderRadius: 6,
-                    barThickness: 16
-                }]
-            },
-            options: {
-                indexAxis: 'y',
-                responsive: true,
-                maintainAspectRatio: false,
-                plugins: {
-                    legend: { display: false }
-                },
-                scales: {
-                    x: { beginAtZero: true, max: 100, ticks: { font: { size: 11 } }, grid: { color: '#f1f5f9' } },
-                    y: { ticks: { font: { size: 11, weight: 'bold' } }, grid: { display: false } }
-                }
-            }
-        });
-    }
-});
+})();
 </script>
 @endpush
